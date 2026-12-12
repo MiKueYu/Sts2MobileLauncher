@@ -1,2 +1,3 @@
-18d7db6 fix(workshop): fall back to default branches in Ask mode for Supply Station
-9ba5a15 chore: update port-mod submodule for focus-loss hover repair (#146)
+- 同步上游 v0.1.15 发布准备：接入 v0.115.0 兼容包矩阵。
+- 新增轻量级性能覆盖层模式（Performance Overlay modes）。
+- port-mod submodule 与离线启动层同步更新。
