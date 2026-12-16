@@ -1260,7 +1260,9 @@ public class SteamWorkshopActivity extends AppCompatActivity {
 			checkbox.setChecked(!installed);
 			checkbox.setEnabled(!installed);
 			checkbox.setContentDescription(item.getTitle());
-			row.addView(checkbox, compactIconButtonParams());
+			LinearLayout.LayoutParams checkboxParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			checkboxParams.setMarginStart(ExtraSettingsUi.dp(this, 4));
+			row.addView(checkbox, checkboxParams);
 			row.setOnClickListener(v -> {
 				if (checkbox.isEnabled()) {
 					checkbox.toggle();
