@@ -45,6 +45,7 @@
 | --- | --- | --- |
 | AndroidX Fragment / RecyclerView / DocumentFile / Core SplashScreen / Security Crypto | Android UI、文件访问、加密 SharedPreferences。 | Apache-2.0 |
 | Material Components for Android | Material 3 UI 组件。 | Apache-2.0 |
+| [Sora Editor](https://github.com/Rosemoe/sora-editor/tree/0.23.7) (`io.github.rosemoe:editor:0.23.7`) | 仅引入未修改的 Android 编辑器核心，提供行号、文本编辑、缩放、撤销重做、查找替换与增量高亮接口。 | © Rosemoe，LGPL-2.1-or-later。APK 内“文件详情 → Sora Editor”提供[许可全文与源代码入口](android/res/raw/sora_license.txt)。[对应版本源代码](https://repo.maven.apache.org/maven2/io/github/rosemoe/editor/0.23.7/editor-0.23.7-sources.jar)；分发时保留许可、提供对应库源码和用修改版库重新链接应用所需的材料，不限制为调试库修改所作的逆向工程。 |
 | [Markwon](https://github.com/noties/Markwon) 4.6.2（core、ext-tables） / [commonmark-java](https://github.com/commonmark/commonmark-java) 0.13.0 | 日志助手的原生 Markdown 文本与表格渲染。 | [Apache-2.0](https://github.com/noties/Markwon/blob/v4.6.2/LICENSE) / [BSD-2-Clause](https://github.com/commonmark/commonmark-java/blob/commonmark-parent-0.13.0/LICENSE.txt) |
 | CustomActivityOnCrash (`cat.ereza:customactivityoncrash`) | 崩溃页入口。 | Apache-2.0 |
 | OkHttp / Okio / MockWebServer | Steam CM WebSocket、HTTP/CDN 请求、NexusMods 请求，以及不打入 APK 的 Steam CDN 重定向回归测试。 | Apache-2.0 |
@@ -59,7 +60,8 @@
 | XZ for Java | Steam VZip/LZMA chunk 解压。 | Public Domain / 0BSD-style upstream notice |
 | zstd Android Prefab (`com.fpliu.ndk.pkg.prefab.android.21:zstd`) | Steam VZstd depot chunk JNI/native 解压。 | zstd upstream BSD-3-Clause / package metadata |
 | MTDataFilesProvider (`com.github.L-JINBIN:MTDataFilesProvider`) | debug/dev/release 文件访问 provider 依赖。 | 上游未检测到标准 license；发布前应单独确认。 |
-| libarchive-android `1.1.6` / libarchive | `ArchiveExtractor` 的非 ZIP 本体/MOD 归档读取；ZIP 仍走 Java 标准库路径。 | Android wrapper 以 Apache-2.0 发布；AAR 内置 libarchive 及其压缩组件，分别受 libarchive BSD-2-Clause/组件自带许可与 notices 约束（含 zlib、bzip2、XZ/liblzma、LZ4、zstd、Mbed TLS）；发布前审计实际 AAR 的完整 notices。 |
+| libarchive-android `1.1.6` / libarchive | `ArchiveExtractor` 的非 ZIP 本体/MOD 归档读取。 | Android wrapper 以 Apache-2.0 发布；AAR 内置 libarchive 及其压缩组件，分别受 libarchive BSD-2-Clause/组件自带许可与 notices 约束（含 zlib、bzip2、XZ/liblzma、LZ4、zstd、Mbed TLS）；发布前审计实际 AAR 的完整 notices。 |
+| Zip4j (`net.lingala.zip4j:zip4j:2.12.0`) | 本地 ZIP 导入、加密检测和 ZipCrypto/AES 解密。 | Apache-2.0；<https://github.com/srikanth-lingala/zip4j> |
 
 ## 兼容包构建工具依赖
 
