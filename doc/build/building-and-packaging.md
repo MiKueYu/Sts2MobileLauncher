@@ -68,7 +68,7 @@ STS2_ORIGINAL_V1140_REFERENCE_DIR=/path/to/v0.114.0/data_sts2_windows_x86_64
 STS2_ORIGINAL_V1150_REFERENCE_DIR=/path/to/v0.115.0/data_sts2_windows_x86_64
 ```
 
-`STS2_ORIGINAL_*_REFERENCE_DIR` 目录需包含 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`。这些是 compile gate 引用，不提交到仓库。
+`STS2_ORIGINAL_*_REFERENCE_DIR` 目录需包含 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`，原版将 Steam 类型独立打包时还需同版本 `Steamworks.NET.dll`。运行 Steam 联机离线回归时使用完整的 Windows 原版 `data_sts2_windows_x86_64` 目录，不用精简的 GDRE 引用目录。这些引用不提交到仓库。
 
 v0.111.1 与 v0.111.0 复用现有 V1110 引用、`ReferenceFlavor=original-v0.111.0` 和 `STS2_TARGET_1110`；无需新增 flavor 或 V1111 环境变量。这里只共享 compile gate/托管实现，实际本体导出仍必须使用同版本的原版 ZIP 与源码/反导出工程。
 
@@ -292,6 +292,20 @@ REFERENCE_FLAVOR=original tools/android/build-port-mod.sh
 ```
 
 脚本会从 `.env` 解析对应的 `STS2_ORIGINAL_*_REFERENCE_DIR`，并通过 MSBuild 属性 `CompatReferenceDir` 传入，不依赖 `port-mod/refs` 中的个人 symlink。
+
+<a id="bionic-steam"></a>
+### 5.1 原版 Steam 联机与同版本覆盖测试
+
+本地 `matrix` 用同一个 `sts2-android-compat` 完整包支持本地和 Steam 联机，不再设置单独的包 ID 或名称。要在已安装内置 `0.8.1` 的设备上测试，使用相同的版本号；默认开发版 `0.8.1-dev.1` 会被防降级规则拦截：
+
+```bash
+COMPAT_PACK_BUILD_MODE=matrix COMPAT_MATRIX_VERSION=0.8.1 \
+tools/package/build_importer_apk.sh
+```
+
+这是本地构建，不声明官方 revision，不覆盖已发布的 ZIP，也不改 `release` 的固定 tag。相同版本的旧内置包会按 ZIP 摘要刷新；同版在线安装或手动导入的完整包不会自动覆盖。如需在这类设备上测试，可先备份自装包，再在“版本 → 兼容包”移除旧完整包并安装内置包。旧实验版内置包绑定会在主线包具备相同目标和联机能力后自动迁移，手动导入的包不按实验版处理。
+
+已发布的签名 `v0.8.1`、legacy、offline bootstrap 和关闭兼容包的路径不支持原版 Steam 联机。不要把客户端 `.tzst` 或解压库放入 APK、兼容包或仓库。组件要求、开关与联机验证见[启动流程](../runtime/compat-pack-loading-flow.md#bionic-steam)。
 
 ## 6. 构建内置兼容包
 
