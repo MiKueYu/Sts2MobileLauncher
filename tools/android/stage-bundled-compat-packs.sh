@@ -108,6 +108,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/CombatBackgroundPatches.cs" \
     "STS2AndroidPortCompat/Patches/EventLayoutPatches.cs" \
     "STS2AndroidPortCompat/Patches/MobileLayoutPatches.cs" \
+    "STS2AndroidPortCompat/Patches/MainMenuTouchScrollPatches.cs" \
     "STS2AndroidPortCompat/Patches/BackdropLayoutPatches.cs" \
     "STS2AndroidPortCompat/Patches/CardViewLayoutPatches.cs" \
     "STS2AndroidPortCompat/Patches/MerchantLayoutPatches.cs" \
@@ -116,6 +117,46 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/RenderReplicaWarmup.cs" \
     "STS2AndroidPortCompat/Patches/RenderWarmupPatches.cs" \
     "STS2AndroidPortCompat/Patches/LifecycleAndPerformancePatches.cs" \
+    "STS2AndroidPortCompat/Patches/PreloadPolicy.cs" \
+    "STS2AndroidPortCompat/Patches/TransitionWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/RoomAssetPlan.cs" \
+    "STS2AndroidPortCompat/Patches/RoomVisualWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/WarmupSlice.cs" \
+    "STS2AndroidPortCompat/Patches/FrameTrace.cs" \
+    "STS2AndroidPortCompat/Patches/GameFrameTracing.cs" \
+    "STS2AndroidPortCompat/Patches/PerformanceGameBuild.cs" \
+    "STS2AndroidPortCompat/Patches/CardHotPathPatches.cs" \
+    "STS2AndroidPortCompat/Patches/TextLayoutPatches.cs" \
+    "STS2AndroidPortCompat/Patches/BestiaryPatches.cs" \
+    "STS2AndroidPortCompat/Patches/LibraryGridPatches.cs" \
+    "STS2AndroidPortCompat/Patches/CollectionListPatches.cs" \
+    "STS2AndroidPortCompat/Patches/OrbReusePatches.cs" \
+    "STS2AndroidPortCompat/Patches/HandBatchPatches.cs" \
+    "STS2AndroidPortCompat/Patches/CombatSpineVisibility.cs" \
+    "STS2AndroidPortCompat/Patches/WarmAssetPolicy.cs" \
+    "STS2AndroidPortCompat/Patches/AsyncSavePatches.cs" \
+    "STS2AndroidPortCompat/Patches/ChineseGlyphWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/CombatJitPlan.cs" \
+    "STS2AndroidPortCompat/Patches/FirstRunCodeWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/GlesProgramWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/GlesWarmupRecord.cs" \
+    "STS2AndroidPortCompat/Patches/FirstRunJitProfile.cs" \
+    "STS2AndroidPortCompat/Patches/ModelWarmupDependencies.cs" \
+    "STS2AndroidPortCompat/Patches/LearnedJitProfile.cs" \
+    "STS2AndroidPortCompat/Patches/PoolSignalPatches.cs" \
+    "STS2AndroidPortCompat/Patches/PoolSignalVisitor.cs" \
+    "STS2AndroidPortCompat/Patches/ReplayBufferPatches.cs" \
+    "STS2AndroidPortCompat/Patches/CombatListenerSnapshots.cs" \
+    "STS2AndroidPortCompat/Patches/HandAnimationSteps.cs" \
+    "STS2AndroidPortCompat/Patches/EpochFilterPatches.cs" \
+    "STS2AndroidPortCompat/Patches/SineTextEnvironment.cs" \
+    "STS2AndroidPortCompat/Patches/StartupMemory.cs" \
+    "STS2AndroidPortCompat/Patches/RunEntryCollection.cs" \
+    "STS2AndroidPortCompat/Patches/RunScenePatches.cs" \
+    "STS2AndroidPortCompat/Patches/MapSegmentPatches.cs" \
+    "STS2AndroidPortCompat/Patches/FloorParticlePatches.cs" \
+    "STS2AndroidPortCompat/Patches/IdleFramePacingPatches.cs" \
+    "STS2AndroidPortCompat/Patches/IdleFramePacingPolicy.cs" \
     "STS2AndroidPortCompat/Patches/AndroidAudioLifecyclePatches.cs" \
     "STS2AndroidPortCompat/Patches/ShaderCompatibilityPatches.cs" \
     "STS2AndroidPortCompat/Patches/AndroidStartupLoadingScreen.cs" \
