@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import shutil
@@ -78,10 +79,103 @@ def verify_elf(path, upstream=False):
             raise ValueError(f'{path.name}: missing public entry {EXPORTS[path.name]}')
 
 
+def packed_digests(archive):
+    index = 'assets/dotnet_bcl/packed.files'
+    groups = {'shared': [], 'coreclr': [], 'mono': []}
+    for line in archive.read(index).decode().splitlines():
+        group, length, name = line.split('\t')
+        if group not in groups or int(length) <= 0 or Path(name).name != name or not name.endswith(('.dll', '.pdb')):
+            raise ValueError(f'Invalid runtime index: {line}')
+        groups[group].append((name, int(length)))
+    hashes = {}
+    shared = set()
+    for group, members in groups.items():
+        if not members:
+            continue
+        info = archive.getinfo(f'assets/{group}.xz')
+        if info.compress_type != zipfile.ZIP_STORED:
+            raise ValueError(f'Double compression of {info.filename}')
+        folder = 'dotnet_mono' if group == 'mono' else 'dotnet_bcl'
+        with archive.open(info) as src, lzma.open(src) as stream:
+            for name, length in members:
+                path = f'assets/{folder}/{name}'
+                if group == 'shared':
+                    shared.add(name)
+                if path in hashes or path in archive.NameToInfo or (group == 'mono' and name in shared):
+                    raise ValueError(f'Duplicate assembly: {path}')
+                sha = hashlib.sha256()
+                while length:
+                    data = stream.read(min(length, 1 << 20))
+                    if not data:
+                        raise ValueError(f'Truncated assembly: {path}')
+                    sha.update(data)
+                    length -= len(data)
+                hashes[path] = sha.digest()
+            if stream.read(1):
+                raise ValueError(f'Extra bytes in {info.filename}')
+    if 'assets/dotnet_bcl/dual.runtime' in archive.namelist():
+        mono = set(archive.read('assets/dotnet_bcl/mono.files').decode().splitlines())
+        if mono != shared | {n for n, _ in groups['mono']} | {'STS2Mobile.dll', 'MonoMod.Utils.dll'}:
+            raise ValueError('Packed groups do not match Mono view')
+    return hashes
+
+
+def verify_dual(archive, libs):
+    expected = {'libgodot_android.so', 'libcoreclr.so', 'libclrjit.so', 'libmonosgen-2.0.so',
+                'libsts2_monomod_arm64.so', 'libmono-component-marshal-ilgen.so',
+                'libmono-component-debugger.so', 'libmono-component-diagnostics_tracing.so',
+                'libmono-component-hot_reload.so'}
+    for suffix in ('Native', 'Globalization.Native', 'IO.Compression.Native', 'Security.Cryptography.Native.Android'):
+        expected.update(f'lib{alias}System.{suffix}.so' for alias in ('', 'mono9_'))
+    if not expected <= libs:
+        raise ValueError(f'Incomplete dual runtime: {sorted(expected - libs)}')
+    verify_managed(archive, True)
+
+
+def verify_managed(archive, dual):
+    bcl = 'assets/dotnet_bcl/'
+    mono = 'assets/dotnet_mono/'
+    packed = packed_digests(archive)
+    files = set(archive.namelist()).union(packed) - {bcl + 'packed.files'}
+    names = archive.read(bcl + 'mono.files').decode().splitlines() if dual else []
+    overrides = {name[len(mono):] for name in files if name.startswith(mono)}
+    if not overrides <= set(names) or len(names) != len(set(names)):
+        raise ValueError('Inconsistent Mono runtime manifest')
+    managed = [n[len(bcl):] for n in files if n.startswith(bcl) and not n.endswith(('.runtime', 'mono.files'))]
+    views = [(bcl, managed, 'coreclr.runtime')]
+    if dual:
+        for name in ('GodotSharp.dll', '0Harmony.dll', 'STS2Mobile.dll'):
+            if name not in names or name in overrides or bcl + name not in files:
+                raise ValueError(f'Expected one shared assembly: {name}')
+        for name in ('System.Private.CoreLib.dll', 'MonoMod.Core.dll', 'MonoMod.Utils.dll'):
+            if name not in overrides or bcl + name not in files:
+                raise ValueError(f'Expected isolated runtime versions: {name}')
+        views.append((mono, names, 'dual.runtime'))
+    for prefix, runtime_files, marker in views:
+        stamp = hashlib.sha256()
+        for name in sorted(runtime_files):
+            if name == 'STS2Mobile.dll':
+                continue
+            origin = prefix if name in overrides else bcl
+            stamp.update(name.encode() + b'\0')
+            if origin + name in packed:
+                stamp.update(packed[origin + name])
+            else:
+                with archive.open(origin + name) as source:
+                    stamp.update(hashlib.file_digest(source, 'sha256').digest())
+        if archive.read(bcl + marker).decode().strip() != stamp.hexdigest():
+            raise ValueError(f'APK managed assembly set mismatches {marker}')
+    print(f'Checked {len(packed)} packed files, {len(managed)} CoreCLR entries, {len(names)} Mono entries')
+
+
 def verify_apk(apk, bridge_sha):
     prefix = 'lib/arm64-v8a/'
     seen = set()
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as tmp:
+        if len(set(archive.namelist())) != len(archive.infolist()):
+            raise ValueError('Duplicate archive members')
+        if os.environ.get('STS2_NATIVE_MODE') == 'dual' and 'assets/dotnet_bcl/dual.runtime' not in archive.namelist():
+            raise ValueError('Dual runtime requested but not packaged')
         for entry in archive.infolist():
             if not entry.filename.startswith(prefix) or not entry.filename.endswith('.so'):
                 continue
@@ -96,6 +190,12 @@ def verify_apk(apk, bridge_sha):
                 raise ValueError('Packaged FMOD bridge differs from staged input')
             verify_elf(path, upstream=name == BRIDGE and bridge_sha == UPSTREAM)
             path.unlink()
+        if 'assets/dotnet_bcl/dual.runtime' in archive.namelist():
+            verify_dual(archive, seen)
+        elif 'assets/dotnet_bcl/coreclr.runtime' in archive.namelist():
+            verify_managed(archive, False)
+        overhead = apk.stat().st_size - sum(e.compress_size for e in archive.infolist())
+        print(f'APK: {apk.stat().st_size / 2**20:.2f} MiB, including {overhead / 2**20:.2f} MiB ZIP layout and signatures')
     missing = (ENGINES.keys() | EXPORTS.keys()) - seen
     if missing:
         raise ValueError(f'Missing ARM64 libraries: {sorted(missing)}')

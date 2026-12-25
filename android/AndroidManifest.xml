@@ -176,12 +176,28 @@
             android:resizeableActivity="true" />
 
         <activity
+            android:name=".StorageActivity"
+            android:label="@string/storage_title"
+            android:theme="@style/Theme.Sts2Tools"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:resizeableActivity="true" />
+
+        <activity
             android:name=".FileBrowserActivity"
             android:label="@string/file_browser_title"
             android:theme="@style/Theme.Sts2Tools"
             android:exported="false"
             android:screenOrientation="unspecified"
             android:windowSoftInputMode="adjustResize"
+            android:resizeableActivity="true" />
+
+        <activity
+            android:name=".PerformanceAnalyzerActivity"
+            android:label="@string/perf_title"
+            android:theme="@style/Theme.Sts2Tools"
+            android:exported="false"
+            android:screenOrientation="unspecified"
             android:resizeableActivity="true" />
 
         <activity

@@ -29,13 +29,14 @@
 
 - **Early Init（`STS2Mobile.ModEntry.InitializeGodotSharp` / `Apply`）**：
   - 早期初始化**严禁**调用 Godot C# API。
-  - `Apply` 先配 Android 私有 temp（最终兜底 `AppPaths.DataDir/tmp` 只能在环境、runtime temp、publish、HOME、ANDROID_DATA 候选全部失败后惰性解析并经写探测），再由 `HarmonyAndroidCompat` 在真正的 `MonoMod.Utils`/`MonoMod.Core` 上强制 Android/Mono 后端，防止 HarmonyOS 等 ROM 被误判为 Posix/Linux 致 `UpdateWrapper` 抛 `NotImplementedException`。
+  - `Apply` 先配 Android 私有 temp（最终兜底 `AppPaths.DataDir/tmp` 只能在环境、runtime temp、publish、HOME、ANDROID_DATA 候选全部失败后惰性解析并经写探测），再由 `HarmonyAndroidCompat` 强制 Android 平台，防止 HarmonyOS 等 ROM 被误判为 Posix/Linux。只在实际 Mono VM 上强制 Mono 后端；CoreCLR 保留真实运行时检测、禁止调用 SGen/Mono 预编译入口。`ManagedRuntime.cs` 同步进入 legacy 注入清单，offline 保持独立。
   - 默认走贴近 `../s2` 的 minimal bootstrap，不启用旧 native resolver / `DMDType=cecil` override；`monomod_android_libc_shim` 由 AndroidSystem 按需用于 icache 刷新和 `/proc/self/mem` executable-page patch fallback。诊断开关：`<files>/launcher/enable_harmony_selftest.flag`、`<files>/launcher/enable_old_harmony_compat_bootstrap.flag`。
 - **`HarmonyMethodReferenceImporterShim`（Custom Modifiers）**：
   - 在大批量 patch 前分别探测 `DamageResult.set_UnblockedDamage` 与 `JsonPropertyInfoValues<T>.set_IsProperty`；任一探针发现 `MMReflectionImporter` 丢失 custom modifier 即启用 postfix，只对 `sts2` 与 `System.Text.Json` 中带 modifiers 的方法引用原地修正。
   - 必须保留原 `MethodInfo`、`call`/`callvirt`、instance/struct calling convention 与 Cecil generic parameter，同时守住 `MMReflectionImporter.ImportReference(MethodBase, ...)` 与 `CecilILGenerator` 的实际导入 helper，且两层重复经过保持幂等。**禁止**把 init-only setter 全量换成运行期反射 shim（破坏 callvirt 并在热路径引入反射/装箱/分配）。
   - 回归：`port-mod/tools/test-harmony-method-reference-importer.sh`（覆盖 JSON 探针、direct importer、独立 Cecil emitter fallback、class/struct、closed generic、parameter modifier 与可执行 setter；不代替 Android 真机验证）。
 - **`EarlyLocalizationFallbackPatches`**：在普通 MOD 加载前保护 `LocString.GetFormattedText()`，当 Android/Mono 在 `PatchAll` 阶段提前跑 UI `.cctor` 而 `LocManager.Initialize()` 尚未执行时临时返稳定 fallback 文本，初始化完成后停止吞异常，避免 `NPotionHolder` 等被永久标为 cctor 失败。
+- **性能补丁与普通 MOD 的边界**：主菜单初始化后再按实际 Harmony owner 逐目标判冲突；预 JIT 的模块与方法号必须配对，不能用一个 DLL 的 token 排除另一个 DLL 的同号方法。禁止把扫描 MOD DLL、触发模型构造、生成遭遇前移到启动预热。范围、预算与验证见[预加载护栏](port-mod-rendering-input-audio.md#3-预加载热身vfx-池与资源生命周期)。
 - **`DeferredModPatchQueue`**：
   - 在 MOD initializer 窗口拦截 direct `PatchProcessor.Patch()`、Ekyso Harmony `PatchAll()` 的逐目标 `PatchClassProcessor.ProcessPatchJob()`，以及读取 `ModelDb` 的 `HarmonyTargetMethods`/`HarmonyTargetMethod` 工厂。
   - 将目标为 `sts2` Godot/UI 类型（如 `MegaCrit.Sts2.Core.Nodes.*`、`MegaCrit.Sts2.addons.*`）、带静态初始化器的模型、以及 `AssetSets` 等静态初始化经辅助方法/字段/构造器/迭代器读取模型内容或消费 MOD 池的资源 target 排队，等 `ExecuteEssential` 中 `LocManager.Initialize()`、`ModelDb.Init()`、`ModelIdSerializationCache.Init()`、`ModelDb.InitIds()` 及原版网络 `MessageTypes.Initialize()`/`ActionTypes.Initialize()`（不可漏掉，否则单人战斗写 `CombatReplay` 会因 `INetAction` 缺 ID 失败）完成后按原全局顺序重放一次。
@@ -50,6 +51,7 @@
 - **`ModLoaderPatches`**：
   - 接管 `ModManager.Initialize()`（v0.107.0 起返回 `Task`，v0.107.1 起保留 `ModManager.State` 与 debug build 让帧，兼容旧 `_initialized`）。`nomods`/未授权测试模式在扫描前退出；v0.115.0 即使跳过也先记录原版 `ModHelper` 日志路径，复用 `_initializeCalled` 防重复初始化，`ResetForTests()` 保持原版语义。回归：`port-mod/tests/ModManifestAlias.Tests`。
   - 扫描当前 profile 的 `AppPaths.ModsDir`（全局或隔离），跳过 Steam Workshop，处理 `mod_manifest.json` → `<ModId>.json` alias。
+  - `CoreClrModImages` 仅在 ARM64 CoreCLR 按 `AssemblyLoadContext.LoadFromAssemblyPath` 的实际请求适配当前 MOD 根内的无签名 AMD64 纯 IL DLL；不遍历未启用的包，不跟随链接，不改 manifest、原 DLL、PCK 或原加载上下文。按绝对路径隔离 `cache/coreclr-mods`，复用前核对完整内容，原子替换；`Assembly.Location` 须保留原件路径，不能提供时不重定向。Mono 不注册。同步 legacy 注入列表，跑 .NET 11 `port-mod/tools/test-coreclr-harmony.sh`；另在 ARM64 真机验证多层依赖、启停、更新及切换运行时。
 - **`ModelDbInitPatch` 三阶段**：
   1. **早期原版 shadow 占位**（加载 MOD 前由 `ModLoaderPatches` 触发）：仅 `AbstractModelSubtypes.All` 原版模型进入兼容层 shadow registry，**不写入** canonical `ModelDb._contentById`。vanilla `Get<T>()`/`Get(Type)`/`GetById<T>`/`GetByIdOrNull<T>` 及类别 getter 可读到同一 shadow 对象（已有 canonical 优先，保留原版 ID/转换/错误语义）。禁止逐个 patch 引用类型共享 native 方法体的闭合泛型方法；临时字典 prefix 只接受 canonical 实例并在 phase 1 发布后移除。**不对 MOD 模型提前算 ID**，避免污染 YuWanCard/BaseLib `GetEntry` 前缀缓存或把 `ModHelper.AddModelToPool` 误判为 too late。
   2. **MOD initializer shield**（每个 `TryLoadMod` 期间）：`ModelDb.Contains(Type)` 对非原版程序集类型且只命中早期原版 shadow 占位时返 `false`（防止 RitsuLib/Valencina 构造与原版同名模型如 `Taunt` 时误报 `DuplicateModelException`）；不隐藏原版类型、同一 type 重复或 phase 1 之后。同期开启 `DeferredModPatchQueue` 捕获。若 MOD 误判 ModelDb 已初始化而过早调 `AbstractModel.InitId()`，只在 `ModelIdSerializationCache.Init()` 前跳过，后续 `ModelDb.InitIds()` 统一排序初始化。
@@ -72,7 +74,8 @@
   - 设备偏好按 profile id 存获准 SteamID（默认关，不写入存档或 `instance.json`，删配置时清除；旧设备授权仅首次 bootstrap 前迁给已选现存配置）；授权 SteamID 绑定一次性启动凭据，`--sts2-bionic-steam` 只由启动器签发，不接受外部指定。
   - 仅匹配的 schema 2 full `bionic_steam_api=1` + 锁定 `Steamworks.NET` + 私有导入五库可用；严禁打包 Valve 原生库或重用他人/未许可会话。JNI 全局登录管道与游戏单线程回调管道分离；不伪造 PC 平台、不跳订阅、不用 LAN 伪装、不重写消息/握手。
   - 开关先后台校验五库，缺失/损坏才提示下载（不可用“已提示”偏好替代）；用户确认后直连 `https://downloads.gamenative.app/steam-androidarm64-20260709.tzst`（不带 Steam 凭据、不跟随重定向），与本地导入共用固定长度/SHA-256/白名单/原子安装；取消/销毁中止请求；安装不等于授权，仍须按 SteamID 确认。
-  - 回归：`BionicSteamModeTest`、`BionicSteamRuntimeTest`、`CompatLaunchReadinessTest`、`tools/android/test-bionic-steam.sh --matrix`（`tools/android/tests/BionicSteam.Tests/pipe.c` 仅模拟接口边界，严禁入 APK；公网联机仍须真机与同版本 PC 好友双向验证）。
+  - 绑定游戏 pipe 后必须创建原版 `SteamJoinCallbackHandler`，并保留 Steam `GameLobbyJoinRequested_t`（333）/`GameRichPresenceJoinRequested_t`（337）回调及 16/264 字节布局，不能再像未知回调一样释放；状态发布只使用已校验 `SteamFriends` 接口，不启用桌面 Overlay、Stats、Workshop 或 RemoteStorage。
+  - 回归：`BionicSteamModeTest`、`BionicSteamRuntimeTest`、`CompatLaunchReadinessTest`、`tools/android/test-bionic-steam.sh --matrix`（`tools/android/tests/BionicSteam.Tests/pipe.c` 仅模拟接口边界，严禁入 APK；公网联机仍须真机验证在线状态、Lobby 邀请、同版本 PC 好友双向加入和会话时长）。
 
 ## 6. 跨版本杂项与 MOD 兼容性排查规范
 
