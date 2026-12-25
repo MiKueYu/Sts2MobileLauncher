@@ -1,0 +1,4 @@
+- feat(android): 存储空间分解、交互式空间地图与清理功能。
+- ui(android): PC 模式归入专属外设卡片分组。
+- fix(autoplay): 指定测试机同步已安装 APK 的 full compat 包。
+- 合集下载与每日发布管道保持不变。
