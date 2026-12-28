@@ -98,6 +98,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/DeferredModPatchQueue.cs" \
     "STS2AndroidPortCompat/Patches/ModelDbInitPatch.cs" \
     "STS2AndroidPortCompat/Patches/ModLoaderPatches.cs" \
+    "STS2AndroidPortCompat/Patches/ModLoadEvidence.cs" \
     "STS2AndroidPortCompat/Patches/CoreClrModImages.cs" \
     "STS2AndroidPortCompat/Patches/RunHistoryPatches.cs" \
     "STS2AndroidPortCompat/Patches/SavePathPatches.cs" \
@@ -105,6 +106,38 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/DebugMenuPatches.cs" \
     "STS2AndroidPortCompat/Patches/AndroidAssetCacheLifecyclePatches.cs" \
     "STS2AndroidPortCompat/Patches/AndroidParticlePreprocessPatches.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingBackgrounds.cs" \
+    "STS2AndroidPortCompat/Patches/PowerOptimizationPolicy.cs" \
+    "STS2AndroidPortCompat/Patches/PowerShaderWarmupCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerTextCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerHandCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerTweenCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerIntentCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerMapPathCpu.cs" \
+    "STS2AndroidPortCompat/Patches/PowerAudioCpu.cs" \
+    "STS2AndroidPortCompat/Patches/AndroidAudioCpuPatches.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticles.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesCombat.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesCreature.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesDynamic.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesEvents.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesInterface.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesMotion.cs" \
+    "STS2AndroidPortCompat/Patches/PowerParticlesWorld.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingEffects.cs" \
+    "STS2AndroidPortCompat/Patches/PowerMapDrawings.cs" \
+    "STS2AndroidPortCompat/Patches/PowerCardIntent.cs" \
+    "STS2AndroidPortCompat/Patches/PowerWorldLayers.cs" \
+    "STS2AndroidPortCompat/Patches/PowerCardFaces.cs" \
+    "STS2AndroidPortCompat/Patches/PowerUnderlay.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingArt.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingScreens.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingUi.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingShaders.cs" \
+    "STS2AndroidPortCompat/Patches/PowerShaderCatalog.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingSpine.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingScenery.cs" \
+    "STS2AndroidPortCompat/Patches/PowerSavingLights.cs" \
     "STS2AndroidPortCompat/Patches/LearnedWarmAssetStore.cs" \
     "STS2AndroidPortCompat/Patches/UiScalePatches.cs" \
     "STS2AndroidPortCompat/Patches/CombatBackgroundPatches.cs" \
@@ -186,6 +219,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/BionicSteamApi.cs" \
     "STS2AndroidPortCompat/Patches/BionicSteamMultiplayer.cs" \
     "STS2AndroidPortCompat/Patches/LanMultiplayerBootstrapPatches.cs" \
+    "STS2AndroidPortCompat/Patches/LanLobbyCapacity.cs" \
     "STS2AndroidPortCompat/Patches/LanMultiplayerPatches.cs" \
     "STS2AndroidPortCompat/Patches/ExtendedMultiplayerRoomPatches.cs" \
     "STS2AndroidPortCompat/Patches/MobileTooltipPatches.cs" \
@@ -196,6 +230,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/MobileSelectionConfirmationPatches.cs" \
     "STS2AndroidPortCompat/Patches/MerchantSelectionConfirmationPatches.cs" \
     "STS2AndroidPortCompat/Patches/TouchInputPatches.cs" \
+    "STS2AndroidPortCompat/Patches/AndroidBackDispatch.cs" \
     "STS2AndroidPortCompat/Patches/AndroidInputCompatPatches.cs" \
     "STS2AndroidPortCompat/Patches/MobileReactionButtonPatches.cs" \
     "STS2AndroidPortCompat/Patches/MobileReactionSurfaceTracker.cs" \
@@ -245,6 +280,8 @@ if mod_entry.is_file():
     if "SavePathPatches.Apply(_harmony);" not in text and release_info_line in text:
         text = text.replace(release_info_line, release_info_line + "            SavePathPatches.Apply(_harmony);\n", 1)
     shader_compat_line = '            ShaderCompatibilityPatches.Apply(_harmony);\n'
+    if "PowerSavingBackgrounds.Apply(_harmony);" not in text and shader_compat_line in text:
+        text = text.replace(shader_compat_line, shader_compat_line + "            PowerSavingBackgrounds.Apply(_harmony);\n", 1)
     if "TransitionMaterialPatches.Apply(_harmony);" not in text and shader_compat_line in text:
         text = text.replace(shader_compat_line, shader_compat_line + "            TransitionMaterialPatches.Apply(_harmony);\n", 1)
     map_drawing_line = '            MapDrawingSceneCachePatches.Apply(_harmony);\n'

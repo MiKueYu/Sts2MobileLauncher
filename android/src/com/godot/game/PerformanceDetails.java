@@ -102,8 +102,8 @@ final class PerformanceDetails {
 		DISPLAY("display_hz", R.string.perf_refresh, 1, "Hz", COMP_WAIT),
 		TEMP("battery_temp_deci_c", R.string.perf_temp, 10, "°C", SEV_HEAVY),
 		THERMAL("thermal_status", R.string.perf_thermal, 1, "", SEV_STUTTER),
-		CURRENT("battery_current_ua", R.string.perf_current, 1000, "mA", SEV_MILD),
-		VOLTAGE("battery_mv", R.string.perf_voltage, 1000, "V", SEV_SMOOTH);
+		CURRENT(null, R.string.perf_current, 1, "mA", SEV_MILD),
+		VOLTAGE(null, R.string.perf_voltage, 1, "V", SEV_SMOOTH);
 
 		final String key, unit;
 		final int title, divisor, accentColor;
@@ -115,9 +115,11 @@ final class PerformanceDetails {
 			this.accentColor = accentColor;
 		}
 
-		double value(JSONObject system) {
+		double value(JSONObject system, PerformanceBattery battery) {
+			if (this == CURRENT) return battery.currentMa(system);
+			if (this == VOLTAGE) return PerformanceBattery.volts(system);
 			double raw = system.optDouble(key, Double.NaN);
-			return raw == -1 && this != CURRENT ? Double.NaN : raw / divisor;
+			return raw == -1 ? Double.NaN : raw / divisor;
 		}
 	}
 
@@ -143,7 +145,7 @@ final class PerformanceDetails {
 					String d = system.optString("gles_driver", null);
 					if (d != null && !d.isEmpty()) driver = d;
 				}
-				double value = g.value(system);
+				double value = g.value(system, report.power.battery);
 				if (!Double.isFinite(value)) continue;
 				low = Math.min(low, value);
 				high = Math.max(high, value);
@@ -660,6 +662,10 @@ final class PerformanceDetails {
 			specs.add(metricTile(context.getString(R.string.perf_combat_scale),
 				h.optInt("combat_scale_percent", 80) + "%", null, ACCENT, 0));
 		}
+		if (h.has(ExtraSettingsRepository.KEY_POWER_SAVING_MODE)) {
+			boolean saving = h.optBoolean(ExtraSettingsRepository.KEY_POWER_SAVING_MODE);
+			addSpecTile(specs, R.string.perf_power_saving, context.getString(saving ? R.string.perf_enabled : R.string.perf_disabled));
+		}
 		if (h.has(ExtraSettingsRepository.KEY_LOW_LEVEL_OPTIMIZATION_ENABLED)) {
 			boolean opt = h.optBoolean(ExtraSettingsRepository.KEY_LOW_LEVEL_OPTIMIZATION_ENABLED, true);
 			specs.add(metricTile(context.getString(R.string.perf_low_level_opt),
@@ -689,7 +695,9 @@ final class PerformanceDetails {
 			addTileGrid(systemCard, gaugeTiles, 2, 12);
 		}
 
-		// 3. Collapsible Raw Header Drawer Card
+		powerCard(body);
+
+		// Collapsible Raw Header Drawer Card
 		LinearLayout rawCard = card(body, null, (String) null, null);
 		LinearLayout rawHeader = horizontal(context);
 		rawHeader.setGravity(Gravity.CENTER_VERTICAL);
@@ -729,6 +737,54 @@ final class PerformanceDetails {
 		});
 	}
 
+	private void powerCard(LinearLayout body) {
+		PerformanceReport.Power p = report.power;
+		TextView coverage = p.coveredNs == 0 ? null : pill(context.getString(R.string.perf_power_coverage,
+			shortNumber(100.0 * p.coveredNs / p.spanNs)), COMP_CPU, SEV_SMOOTH_BG, false);
+		LinearLayout section = card(body, "bolt", R.string.perf_power, coverage);
+		if (p.battery.issue != null) {
+			powerNote(section, switch (p.battery.issue) {
+				case EXTERNAL -> R.string.perf_power_external;
+				case STATUS -> R.string.perf_power_unavailable;
+				case CURRENT -> R.string.perf_power_no_current;
+				case VOLTAGE -> R.string.perf_power_no_voltage;
+				case UNCERTAIN -> R.string.perf_power_uncertain;
+			});
+			return;
+		}
+		row(section, R.string.perf_power_interpretation, context.getString(p.battery.positiveDischarge()
+			? R.string.perf_power_positive : R.string.perf_power_negative, p.battery.milliamps() ? "mA" : "µA"));
+		if (p.coveredNs == 0) {
+			row(section, R.string.perf_power_peak, number(p.peakW) + " W");
+			powerNote(section, R.string.perf_power_isolated);
+			return;
+		}
+		row(section, R.string.perf_power_time, span(p.coveredNs) + " / " + span(p.spanNs));
+		List<View> tiles = new ArrayList<>();
+		tiles.add(metricTile(context.getString(R.string.perf_power_mean), number(p.meanW) + " W", null, COMP_CPU, 0));
+		tiles.add(metricTile(context.getString(R.string.perf_power_energy), number(p.energyMwh) + " mWh", null, TEXT_PRIMARY, 0));
+		tiles.add(metricTile(context.getString(R.string.perf_power_p95), number(p.p95W) + " W", null, TEXT_PRIMARY, 0));
+		tiles.add(metricTile(context.getString(R.string.perf_power_peak), number(p.peakW) + " W", null, TEXT_PRIMARY, 0));
+		if (Double.isFinite(p.mjPerFrame)) {
+			tiles.add(metricTile(context.getString(R.string.perf_energy_frame), number(p.mjPerFrame) + " mJ", null, TEXT_PRIMARY, 0));
+			tiles.add(metricTile(context.getString(R.string.perf_power_efficiency), number(p.fpsPerW) + " FPS/W", null, TEXT_PRIMARY, 0));
+		}
+		addTileGrid(section, tiles, 2, 10);
+		row(section, R.string.perf_power_trend, "0 – " + number(p.peakW) + " W");
+		MiniSparklineView trend = new MiniSparklineView(context, p.watts, COMP_CPU, p);
+		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(context, 64));
+		lp.topMargin = dp(context, 8);
+		section.addView(trend, lp);
+		powerNote(section, R.string.perf_power_note);
+	}
+
+	private void powerNote(LinearLayout section, int message) {
+		TextView note = labelText(context.getString(message), 12f, TEXT_SECONDARY, false, false);
+		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+		lp.topMargin = dp(context, 10);
+		section.addView(note, lp);
+	}
+
 	private void addSpecTile(List<View> tiles, int titleRes, String value) {
 		if (value == null || value.isEmpty()) return;
 		tiles.add(metricTile(context.getString(titleRes), value, null, TEXT_PRIMARY, 0));
@@ -736,12 +792,17 @@ final class PerformanceDetails {
 
 	private List<View> buildGaugeTiles(JSONObject sample) {
 		List<View> tiles = new ArrayList<>();
+		if (sample != null) {
+			double watts = report.power.battery.watts(sample);
+			if (Double.isFinite(watts)) tiles.add(metricTile(context.getString(R.string.perf_power),
+				number(watts) + " W", null, COMP_CPU, COMP_CPU));
+		}
 		for (Gauge g : Gauge.values()) {
 			String value;
 			double peak;
 			double[] series = null;
 			if (sample != null) {
-				double reading = g.value(sample);
+				double reading = g.value(sample, report.power.battery);
 				if (!Double.isFinite(reading)) continue;
 				String suffix = g.unit.isEmpty() ? "" : " " + g.unit;
 				value = number(reading) + suffix;
@@ -756,8 +817,7 @@ final class PerformanceDetails {
 			String title = g == Gauge.RSS ? "RSS" : context.getString(g.title);
 			LinearLayout tile = metricTile(title, value, null, color, g.accentColor);
 			if (series != null) {
-				MiniSparklineView spark = new MiniSparklineView(context);
-				spark.bind(series, g.accentColor);
+				MiniSparklineView spark = new MiniSparklineView(context, series, g.accentColor, null);
 				LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(context, 24));
 				sp.topMargin = dp(context, 6);
 				tile.addView(spark, sp);
@@ -1155,25 +1215,22 @@ final class PerformanceDetails {
 		private final Path linePath = new Path();
 		private final Path areaPath = new Path();
 		private final float dp;
-		private double[] values = new double[0];
-		private int color = ACCENT;
+		private final double[] values;
+		private final int color;
+		private final PerformanceReport.Power power;
 
-		MiniSparklineView(Context context) {
+		MiniSparklineView(Context context, double[] values, int color, PerformanceReport.Power power) {
 			super(context);
+			this.values = values;
+			this.color = color;
+			this.power = power;
 			dp = getResources().getDisplayMetrics().density;
+			line.setColor(color);
 			line.setStyle(Paint.Style.STROKE);
 			line.setStrokeWidth(1.5f * dp);
 			line.setStrokeCap(Paint.Cap.ROUND);
 			line.setStrokeJoin(Paint.Join.ROUND);
 			fill.setStyle(Paint.Style.FILL);
-		}
-
-		void bind(double[] values, int color) {
-			this.values = values;
-			this.color = color;
-			line.setColor(color);
-			rebuild();
-			invalidate();
 		}
 
 		@Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -1185,29 +1242,33 @@ final class PerformanceDetails {
 			areaPath.reset();
 			int w = getWidth(), h = getHeight();
 			if (values.length < 2 || w <= 0 || h <= 0) return;
-			double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
-			for (double v : values) {
-				if (v < min) min = v;
-				if (v > max) max = v;
+			double min = 0, max = power == null ? 0 : power.peakW;
+			if (power == null) {
+				min = max = values[0];
+				for (double v : values) {
+					if (v < min) min = v;
+					if (v > max) max = v;
+				}
 			}
 			double span = max - min;
 			if (span <= 0) span = 1;
 			float pad = 2f * dp;
 			float usableH = Math.max(1f, h - pad * 2);
 			for (int i = 0; i < values.length; i++) {
-				float x = w * i / (float) (values.length - 1);
+				if (!Double.isFinite(values[i])) continue;
+				float x = power == null ? w * i / (float) (values.length - 1) : w * (power.offsetNs[i] / (float) power.spanNs);
 				float y = h - pad - (float) ((values[i] - min) / span) * usableH;
-				if (i == 0) {
+				if (i == 0 || (power != null && !power.connected(i))) {
 					linePath.moveTo(x, y);
 					areaPath.moveTo(x, h);
-					areaPath.lineTo(x, y);
-				} else {
-					linePath.lineTo(x, y);
-					areaPath.lineTo(x, y);
+				}
+				linePath.lineTo(x, y);
+				areaPath.lineTo(x, y);
+				if (i == values.length - 1 || (power != null && !power.connected(i + 1))) {
+					areaPath.lineTo(x, h);
+					areaPath.close();
 				}
 			}
-			areaPath.lineTo(w, h);
-			areaPath.close();
 			fill.setShader(new LinearGradient(0, 0, 0, h,
 				Color.argb(65, Color.red(color), Color.green(color), Color.blue(color)),
 				Color.argb(4, Color.red(color), Color.green(color), Color.blue(color)),

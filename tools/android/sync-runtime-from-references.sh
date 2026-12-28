@@ -12,7 +12,13 @@ ANDROID_SRC="$(sts2_config_path STS2_ANDROID_RUNTIME_REFERENCE_ROOT runtime.andr
 ANDROID_DST="$ROOT/android"
 CRYPTO_JAR="$(sts2_config_path STS2_CRYPTO_NATIVE_JAR runtime.crypto_native_jar "${STS2_CRYPTO_NATIVE_JAR:-}")"
 FMOD_PLUGIN_AAR="$(sts2_config_path STS2_FMOD_PLUGIN_AAR runtime.fmod_plugin_aar "${STS2_FMOD_PLUGIN_AAR:-}")"
-FMOD_ANDROID_LIBS_DIR="$(sts2_config_path STS2_FMOD_ANDROID_LIBS_DIR runtime.fmod_android_libs_dir "${STS2_FMOD_ANDROID_LIBS_DIR:-$(dirname "$FMOD_PLUGIN_AAR")/arm64}")"
+fm_default="$(dirname "$FMOD_PLUGIN_AAR")/arm64"
+# Preparing the checked playback set opts dual builds in. A partial set
+# must fail verification rather than silently selecting another bridge.
+if [[ ${STS2_NATIVE_MODE:-template} == dual && -e "$ROOT/local-inputs/fmod-16k/playback/arm64" ]]; then
+  fm_default="$ROOT/local-inputs/fmod-16k/playback/arm64"
+fi
+FMOD_ANDROID_LIBS_DIR="$(sts2_config_path STS2_FMOD_ANDROID_LIBS_DIR runtime.fmod_android_libs_dir "$fm_default")"
 FMOD_SHIM_SRC="$ROOT/tools/android/fmod-shim/org/fmod/FMOD.java"
 LOCAL_JAVAC="${JAVA_HOME:-}/bin/javac"
 ANDROID_JAR="${ANDROID_HOME:-}/platforms/android-35/android.jar"
@@ -28,10 +34,8 @@ case "$NATIVE_MODE" in
     ;;
   *) echo 'STS2_NATIVE_MODE must be template, godot, full, coreclr or dual' >&2; exit 1 ;;
 esac
-if [[ "$NATIVE_MODE" == coreclr || "$NATIVE_MODE" == dual ]]; then
-  export DOTNET_BIN="$(sts2_config_path DOTNET_BIN build.dotnet "${DOTNET_BIN:-}")"
-  sts2_require_executable "$DOTNET_BIN" dotnet
-fi
+export DOTNET_BIN="$(sts2_config_path DOTNET_BIN build.dotnet "${DOTNET_BIN:-}")"
+sts2_require_executable "$DOTNET_BIN" dotnet
 
 # Keep the original runtime as the default. Unknown values must not silently
 # produce an APK that was expected to contain the experimental repair.
@@ -98,6 +102,9 @@ python3 "$ROOT/tools/android/patch-monomod-corlib.py" \
   "$ANDROID_DST/assets/dotnet_bcl/MonoMod.Utils.dll" \
   --mono "$ANDROID_DST/libs/debug/arm64-v8a/libmonosgen-2.0.so" \
   --mono "$ANDROID_DST/libs/release/arm64-v8a/libmonosgen-2.0.so"
+# Forward desktop Harmony TypeRefs before the dual runtime computes either BCL identity.
+"$DOTNET_BIN" run --project "$ROOT/tools/android/native/HarmonyForwarders" -c Release -- \
+  "$ANDROID_SRC/assets/dotnet_bcl" "$ANDROID_DST/assets/dotnet_bcl"
 cp -f "$CRYPTO_JAR" "$ANDROID_DST/libs/debug/libSystem.Security.Cryptography.Native.Android.jar"
 cp -f "$CRYPTO_JAR" "$ANDROID_DST/libs/release/libSystem.Security.Cryptography.Native.Android.jar"
 # Use the release FMOD Android plugin even for monoDebug APKs. The plugin

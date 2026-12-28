@@ -174,6 +174,11 @@ tools/debug/sts2-adb-debug.sh --help
 - **慢帧**：按耗时列出最慢的 20 帧及实测阶段排行。点某帧，对照前一帧与当前场景、渲染和等待、阶段独占耗时、可用的 GC 暂停和最近的系统采样。概览和慢帧共用「仅看确认可见帧」开关，开启后只统计 `visible`，不把遮罩、转场、边界或未知帧当作可见帧。
 - **设备**：查看本段的机型、渲染设置、内存与电池等采样范围，点「原始记录头」展开完整配置。系统采样不随可见帧筛选变化。末行不完整的记录仍可查看已读数据；提示丢失样本不等于游戏掉帧。
 
+「设备 → 整机功耗（估算）」使用已有电流和电压，旧记录也能分析。功耗包含屏幕、系统和其他应用。帧详情显示最近系统采样的估算值，不表示该帧独占功耗。
+
+- **电流单位与方向**：不同设备可能用正值或负值表示放电，也可能实际返回毫安而非微安。分析器只用明确未接电且正在放电的采样推断本段的单位和方向，结果显示在「原始电流（推断）」。电流卡片统一用 mA，保留原始正负号。读数不一致或没有有效采样时会说明原因。单位推断不是硬件校准。
+- **有效时段**：峰值和 P95 取有效放电样本。平均功耗按实际时间加权，累计耗能只计算相邻有效采样之间的时段；外接供电、读数异常或间隔超过 3 秒时曲线断开，不补算。覆盖率表示有效时长占本段首末帧或系统采样跨度的比例。每帧能耗和每瓦帧率只计这些时段内的 swap/step 返回，不代表屏幕实显；没有对应帧或本段有丢帧样本时不显示这两项。
+
 每次进入前台新建一份 JSONL，后台约每秒写入，约 16 MiB 分段，保留最近 8 份。暂停结束当前段；崩溃或被杀时末尾可能不完整。文件头包括设备、系统、渲染设置、时钟基准和列名，不包含存档正文或账号。`frames.samples` 依次是开机以来的时间、与上次返回的间隔、渲染耗时、渲染线程 CPU 耗时、EGL 交换耗时（均为纳秒）。首帧、交换失败后的首帧没有有效间隔，记为 `-1`。`fps` 按有效间隔总时长计算，`p99_ms` 是本批次的第 99 百分位，`max_ms` 为最大间隔；`dropped_samples` 指写盘跟不上时丢失的样本，不是屏幕掉帧。`system` 包括进程 CPU 时间、内存、显示刷新率和设备可提供的电池、温控状态；电流不能直接当作游戏功耗。
 
 仅当间隔严格超过 16.67 ms 时，`frames.slow_attribution` 才有该帧记录，按 `elapsed_ns` 对应原样本；没有慢帧的批次不写这个字段。没有有效间隔时使用本帧墙钟 `frame_wall_ns` 判定，帧间等待 `inter_frame_wait_ns` 记作 `-1`。`cpu_gap_ns` 为本帧墙钟减去渲染线程 CPU 时间（下限为零），可能包含交换阻塞、锁等待和调度延迟，不代表 GPU 时间。
@@ -305,6 +310,7 @@ python3 tools/debug/autoplay.py pull -s SERIAL --profile PROFILE_ID
 
 - **基线与先古**：`init` 新建的是空进度。原版首局可能使用固定房间顺序、跳过先古或只开放铁甲战士。每轮恢复同一份进度，循环本身不会解锁。如果要测先古决策、其他角色或正常地图，请先在该隔离配置的 **MOD 存档**准备好对应解锁进度并结束当前对局，再运行脚本。驱动按实际出现的房间操作，不强制解锁。
 - **MOD**：`--mods none|current|all` 分别为不启用其他 MOD、沿用配置当前开关、启用全部。`--mods-only ID,ID` 从空集合指定白名单，`--mods-enable` / `--mods-disable` 增减；只接受已安装 ID，缺失、重复、冲突或实际启用集合不符则中止。请自行包含依赖。自动游玩 MOD 始终启用，**不是纯无 MOD 基准**；其它 MOD 可访问共享配置和应用数据，只使用信任的 MOD。
+- **加载诊断**：`run` 每局的 `mod-load.json` 将 `launcher.json` 勾选的普通 MOD 与本局 `sts2.log` 的 `[ModLoad]` 事件对照，排除测试驱动。`summary.csv` 的 `mods_selected/observed/degraded/unobserved` 分别统计勾选、已观察加载、明确降级和证据不足。`error_lines` 指向带对应 ID 的明确功能安装失败或延迟补丁重放失败。旧包、截断、日志关闭或重名时不能按勾选推断成功。诊断不改对局结算，未观察到错误也不等于验证了全部功能。
 - **配置**：`--graphics-preset`、`--display-preset`、`--operation-preset`、`--preload`、`--aspect-ratio`、`--log-level` 等沿用本页自动化语义。显式 `--preload` 会关闭底层优化模式。`--settings-json '{"fps_limit":60}'` 或 `--settings-json @patch.json` 覆盖预设，再由可重复的 `--set 键=值` 覆盖同名键。`--scenario` 示例见 `tools/debug/scenarios/first-fight.json` 和 `overnight.json`；用下划线键，`settings` 为对象，MOD ID 列表可用数组，不从场景文件选择设备或配置 ID。
 - **游戏行为**：按指定角色或 `--character random`、固定种子或 `--seed random` 开标准单人局。选先古选项、路线、奖励和后续房间；战斗按手牌顺序尝试首张可用牌，遵守费用、目标和回合。不保证胜利、同种子跨版本一致或支持任意 MOD 新界面。未知 API、卡住、超时或游戏进程消失不算正常结算。首次使用新版本先跑首战；`first-fight` 必须完成首战目标，提前死亡不算通过。此工具不是触控响应测试。
 - **采集**：`--record standard` 自动开启内置记录，逐段拉取，结束时先 HOME 等 `session_end: paused`，再停止应用。旧 APK 不支持自动开关时，按提示在设置中先打开记录。`light` 关闭内置记录，采集实际呈现时间、RSS 和温度，需要 ROM 提供可识别的 SurfaceFlinger BLAST 图层与历史。`deep` 另开独立 Perfetto（最多 256 MiB，限时，需设备支持），长局可能只有前段系统 trace。使用旧调试脚本时 `--performance-recording true|false` 是独立设备开关，`--mode perf` 只开启详细日志和面板。
@@ -346,6 +352,10 @@ tools/debug/benchmark-gameplay.sh PROFILE_ID 180 silent
 `tools/debug/game-frame-stats.py <结果目录>/game` 读取 `game.surf` 和 `game.godot`，可用 `--processor` 读取 `game.pftrace` 的进程 RSS。SurfaceView 的实际呈现时间来自 SurfaceFlinger `--latency` 第二列，不用面板 Hz、`FramePostDraw` 或系统合成帧代替；按启动时钟和单调时钟配对，历史窗口断档或缺少完整两战时报错。`run` 包括开局、转场、奖励和两战，`idle_tail` 只取开始前 5 秒。KGSL 忙碌比是设备计数器；CPU 秒、GPU 忙碌比和渲染器内存都不是瓦数，USB 充电中的电池读数不能当作应用耗电。部分 ROM 不提供该图层或 KGSL 计数器。
 
 `game.power` 记录采集前后的供电状态。提供 trace processor 且两端都在放电、没有外接供电、采样电量没有回升并且窗口内功率采样连续时，`device_battery_w` 为 Perfetto 电池功率的时间加权均值（瓦），包含屏幕和系统，不是应用独占功耗。保持亮度与温度相近，短窗口不宜推断续航。`swap_mean_mib` / `swap_peak_mib` 是进程换出量，不是压缩后占用；同时阅读 RSS。探针不在出牌时遍历 Mono 堆。
+
+开启「功耗优化」并重启后，`Spine atlas: first reduced page` 记录首张已实际缩小的图集页尺寸。配套 OpenGL ES 引擎另记 `Spine GLES: first 120 active passes`：`slots` 为走合批路径的可见部件数，`merged` 为合入前一个批次的部件数，`transparent` 为省略的透明绘制。统计从进程首次命中开始，120 次有效画布提交不等于 120 帧，也不限定战斗。两行仅用于确认路径命中，不是耗电量或帧率测试结果。
+
+`Spine GLES cache` 还会分别报告颜色与 UV、索引复用所省的上传字节。`Canvas GLES` 的 `hits` 表示整批实例复用，`partial` 表示只上传变化的范围，`replay` 为重放的静态指令列表数，`saved_bytes` 为省下的上传字节数与请求量。`Spine GPU skinning: first weighted attachment` 记录首个符合 GPU 蒙皮条件的网格规模，不代表所有角色都走该路径。以上均不是设备功耗读数。
 
 `windows.combat` 合并两段战斗的真实呈现间隔，FPS 按总帧数和两段总时长计算，百分位从两段合并样本计算，不将奖励和地图的时间算成一帧。通常先跑上述无详细追踪基准。另用[配套原生构建](building-and-packaging.md#native-perf) `full` 的 GLES 版本和独立空测试配置诊断慢帧：
 

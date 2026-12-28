@@ -6,7 +6,9 @@
 
 - **启动策略**：`android_input_mode=peripheral` 仅启动时读取，跳过自动观察器、触摸出牌、预览、二次确认、Tooltip、手牌与表情补丁；不处理双指或菜单手指拖动，不阻断原版输入。必须独立保留光标恢复、Android Back、手柄扳机、菜单滚轮与焦点跟随。回归：`MobileHotPath.Tests -- --peripheral`、`FramePreparation.Tests`、`AndroidSettingsMerge.Tests`。
 - **自动模式（默认）**：由 full compat 的 `MobileInputPolicy` / `MobileInputPolicyPatches` 按实际输入自动切换，不按设备连接切换、不轮询或每帧扫描。真实硬件键首按、鼠标按键/滚轮或累计 4 逻辑像素净移动恢复 PC 交互；下一次手指按下恢复触屏设置。虚拟全键盘/IME、系统音量/Back 与手柄不得冒充实体键盘；浮动触屏鼠标经 `onSyntheticTouchMouseEvent()` 显式标 Touch，引擎仿真 `Device=-1` 同属触屏。实体 Escape 保留真实可重绑定按下/松开，Android Back 才走 cancel/pause。
+- **Android Back**：Godot 4.5.1 的物理 `KEYCODE_BACK` 每次按下（含 echo）先入队一个延迟窗口通知；Android 在 `Main::iteration` 前派发按键，`SceneTree.GetFrame()` 可能在通知前随物理步进变化。`AndroidBackDispatch` 按 `Engine.GetProcessFrames()` 在同一轮逐个抵消配对通知，不能按时间或帧整体限流。仅窗口通知、普通 `back_button` action、实体 Escape、同轮第二次主动按下必须独立。回归：`MobileInputPolicy.Tests`。
 - **来源 ABI**：固定为 `GodotInputSourceHost` singleton + `android_input_source(int)`（`Unknown=0`、`Touch=1`、`HardwareMouse=2`、`HardwareKeyboard=3`、`Virtual=4`）。先 `Connect` 再 `bindInputSource(long)` 传 plugin 的 `GetInstanceId`；staged pooled runnable 携带 source/epoch，native 派发前在 Godot 主线程同步发边界，C# 先 flush 旧来源再更新。`NGame` Ready 后通过 root 最后一个 sibling 的 plain Node + GDScript `_input` 信号先于游戏/GUI 观察（不得依赖无胶水的 C# 节点 override，不得用 UI 线程瞬时全局 bool 推测来源）。
+- **手柄选牌**：原版手柄选择与指针点击最终共享回调。只在 `NCardHolder.EmitPressed` 的同步信号范围（103 直接在 `_GuiInput` 处理 `MegaInput.select`）按 holder 区分，不以最近一次输入、设备连接或方向导航推测来源。战斗与奖励/单卡选择走原版，不把手柄当作实体键盘、不中断指针锁。`MobileHotPath.Tests` 默认与 `-p:LegacyIntent=true` 分别覆盖延迟和直接发信号。
 - **手势锁与 Reset 区分**：
   - 已按下指针手势锁定策略，待相关触点/仿真鼠标/多按钮全松开且 GUI 收尾后才提交待切换；竞争来源的指针流与残余释放必须吞掉，键盘热键仍传递。
   - 切换后调五组 consumer 的 `ResetForInputModeChange()` 清 pin/hover、pending 奖励/购买与 tooltip 旧 timer，不自动执行行为、不取消原版已开始的 cardplay。pause/focus epoch 丢弃旧队列但保留原池回收，恢复自动投递 `Unknown`。
@@ -35,7 +37,7 @@
 ## 3. 预加载、热身、VFX 池与资源生命周期
 
 - **底层优化模式（`PreloadPolicy`）、后台 JIT 与热路径补丁**：
-  - `PreloadPolicy` 按启动选择唯一模式：`android_low_level_optimization_enabled` 与 `android_optimization_{gles,combat_code,vfx,learning}_enabled` 均缺省开，不覆盖旧 `preload_*`；仅旧模式允许旧开关热更新。GLES `2d-v4` 私扫非 debug 场景、材质与独立 shader，不能在失败时退回完整场景解码；额外常驻 VFX 仅限 `WarmAssetPolicy.CombatEffects`，不得经学习列表或通用启动快照重新锁死房间专属资源。主菜单根直接持有背景；不要把整个 `MainMenuSet` 固定。房间收集成功后仅在单人遮罩内周期性 purge，不恢复独占 Dispose。
+  - `PreloadPolicy` 按启动选择唯一模式：`android_low_level_optimization_enabled` 与 `android_optimization_{gles,combat_code,vfx,learning}_enabled` 均缺省开，不覆盖旧 `preload_*`；仅旧模式允许旧开关热更新。GLES `2d-v5` 私扫非 debug 场景、材质与独立 shader，不能在失败时退回完整场景解码；额外常驻 VFX 仅限 `WarmAssetPolicy.CombatEffects`，不得经学习列表或通用启动快照重新锁死房间专属资源。主菜单根直接持有背景；不要把整个 `MainMenuSet` 固定。房间收集成功后仅在单人遮罩内周期性 purge，不恢复独占 Dispose。
   - `FloorParticlePatches` 仅 114/115 的 Android GLES，`NTreasureRoom` 与 `NVfxParticleSystem` 分别核对自有 Ready、场景与 shader 指纹、节点和子资源；宝箱 18 位全关，其他七场景仅缩放位开。预热与发射共用同一检查和三采样器程序；不要给原始 `particles_floor_collision.gdshader` 放开独立扫描、替身或学习通路。`FramePreparation.Tests` 用 `STS2_FRAME_FLOOR_PCK` 指向相应原版 PCK。
   - `preload-gles.json` 仅同一预热指纹、GLES 和学习同时开启时重放。最多 32 条经过校验的 2D 材质键或本体独立着色器，启动完成后才采集；后台仅处理字符串和文件。禁止重放外部源码、资源指针或盲信旧 mask。回归 `CombatHotPath.Tests`、`RoomWarmup.Tests`，真机复查冷启动、重启、换 MOD、开箱及首次战斗。
   - 图鉴分帧不得在创建单个节点或 `AddChild` 中间让帧；取消后仍要收取已接受的 threaded request，禁止发布过期选择。验证快速切换/重开、全锁首屏、滚动筛选、方向导航中途接管、语言和缩放改变、普通 MOD 及性能记录开关。球池与普通 VFX 池分离，只复用已完成原版淡出和退订的视觉；手牌首战仅补池缺口。遮挡时只控制本次暂停的原生 Spine 更新模式，不禁用整棵子树。回归：`CardHotPath.Tests`、`AndroidSettingsMerge.Tests`、`CombatHotPath.Tests`、`FramePreparation.Tests`。
@@ -53,6 +55,8 @@
   - `RitsuHookFilter` 只在首次主菜单、底层优化启用、已知游戏和已激活的 RitsuLib 索引形状下安装。保留 `CanFilterQuery` 的原始拒绝分支；仅游戏线程、在原 `DetourGate` 下确认未完整加载集合非空且全为静态程序集时省去动态扫描。动态或混合待检查、阻断解除、其他线程及外部补丁须走原逻辑；不缓存过滤结果，不改程序集注册、BaseLib 或监听器。用可信解压包及相应原版引用，逐 ABI 独立进程跑 `CombatHotPath.Tests -- --ritsu <compat/基线/STS2-RitsuLib.Runtime.dll> <原版引用目录>`；真机双隔离首战须从游戏日志核实两个前置实际初始化及启用标记，不能只看启动器勾选。
   - 场景 GC 只在成功加载且 `AbstractRoom.Enter` 成功后、单人当前房间且遮罩仍不透明时补判增长。拒绝过期房间和已发生大回收的窗口；沿用 VM 票据，80 ms 是请求收尾的阈值而非暂停上限。不可在 VM 拒绝时补一次同步 Full GC。回归：双形状 `FramePreparation.Tests`（含 `STS2_FRAME_REFERENCE_DLLS`）和 `CardHotPath.Tests`。
   - 战斗代码扩展只能取真实 IL 的直接调用、闭包与原版值类型异步状态机对应的白名单 CoreLib builder；跳过已有 Harmony owner，按实际 handle 去重，不凭 token 合并泛型。学习文件 schema 2 可记录游戏状态机 TypeDef 提示，必须反查声明并重新过补丁过滤；同游戏 MVID 跨上下文只排序，不增加根或重存旧记录。入手提权每型一次最多 32 个。等待按绘制让帧、检查任务实际退出而非队列已空，限启动进度及 `Opaque()` 单人战斗，禁止在游戏线程 Join。
+  - `Engine._sts2_gles_input_owner` 只有明确外包（2）才排除启动私扫和独立 shader 重放，未知（0）、本体（1）、旧引擎仍要求验证，不放行失败。指纹包含必需输入集合和 MOD 上下文。首次战斗观察者仅从实际已装的 prefix/postfix 取 MVID 和方法号，按可用 MOD 白名单和原预算筛选，禁止预执行或为取补丁做全域反射。回归 `CombatHotPath.Tests -- --gles-only`、`RoomWarmup.Tests`、`FirstRunJitProfile.Tests` 及同配置 GLES 真机冷/热启动。
+  - 学习上下文同时计入实际大小写回退文件、附加入口的文件名、长度和时间。`canvas-primitive.patch` 补齐默认画布 `USE_PRIMITIVE`，默认画布须在同键延迟材质之后、发布票据之前准备，不对任意材质批量扩展；重启需见 `GLES precompile cache hit`，只看 `source=0` 不能证明跳过私扫。CoreCLR 另按首击实测的预测和统计类型查本模块声明方法，限启动预算 1/8 和 MOD 预算 1/2，不遍历 DLL、不读外部 token、不执行方法，仍排除已有补丁与初始化器。
 - **普通 MOD 的转场边界**：
   - 只读当前模型、逐模型隔离异常。原版 slug 和硬编码推断不用于 MOD；卡牌只在 `_pool` 已有值时读 `AllPortraitPaths`，不解析 `Pool`。怪物只看声明视觉，严禁读 `MonsterModel.AssetPaths` 构建招式；只用已生成槽位、声明的可能怪物与 `_backgroundAssets`，不生成房间或消耗 RNG。MOD 角色等共享资源随 `Reset` 清掉保留标记，房间资源走原版淘汰。每局计划最多 128 个 MOD 共享类型、本房 64 个，声明路径序列最多 64 项，遵守单人、遮罩和微秒截止时间。
   - 通用路径准入与学习准入分离：安全 Unicode `res://` 允许 `mods/` 和独立包根，拒绝控制字符、反斜杠、穿越、`user/`、`scenes/debug/`；两种模式学习读写均只放行 `WarmAssetPolicy.CanPin` 的通用本体路径。GLES 冷扫只限 `scenes`、`materials`、`shaders`。选角、幕、房间原版集合完成后最多 35 ms，战斗缓存优先段也受转场前 35 ms 限制，补加载只用剩余预算。按实际缓存实例去重，不持有资源，不得把被截断的延迟材质标为完成。
@@ -81,6 +85,24 @@
 - **性能记录遮罩**：选角后 `RoomFadeIn` 只归零 `threshold`，不会移除角色内嵌 shader。`FrameMask` 只在 shader 切换时核对代码指纹，逐帧读取阈值、背景和扫掠；不能凭子资源路径、`InTransition` 或房间类型推断透明。`FrameMaskPolicy` 证据位与 `FrameState.describe` 顺序一致，只追加。回归时将 `STS2_FRAME_TRANSITION_MATERIAL` 指向解包的 `materials/transitions/fool_transition_mat.tres` 或其他原版角色转场文件，检查实际像素与遮罩端点。
 - **`FramePreparation.Tests` 回归注意**：使用官方 Godot 4.5.1 .NET 真实 renderer（RenderWarmup/GLES 像素/CrystalSphere/Particles 检查**不能**用 `--headless`，无显示器用 Xvfb/Mesa）；Linux Ekyso Harmony 需 `LD_PRELOAD=libgcc_s.so.1`；`STS2_FRAME_REFERENCE_DLLS` 可传分号分隔原版 DLL 仅做只读 Cecil 合约检查；v0.113+ 宝箱/渲染加 `-p:Sts2Target1130=true -p:TreasureHolderLayoutShape=true`（普通旧形状仍须通过）。
 
+### 功耗优化
+
+- `PowerOptimizationPolicy` 读取同一启动快照，按实际程序集 MVID 和实时 MOD 状态判断。`PowerTextCpu` 只注册原版共享的九种纯色效果，核对 IL 与脚本；未知、动态、脚本变更均须保留时钟。先装 `HandAnimationSteps` 再装 `PowerHandCpu`；`PowerTweenCpu` 不得跨其他监听器合并等待。`PowerIntentCpu` 只在同一次 v115 普通攻击意图刷新里复用，收到状态通知立即丢弃。`PowerMapPathCpu` 只合绘不动的原版地图点，不拦截创建、手绘、旅行或随机数。格子共享检查不取代逐牌着色和交互验证。用 `CombatHotPath.Tests` 核对原版，`FramePreparation.Tests` 两布局、缺省/关/开和原版 PCK 核对像素、失效、重入与事件顺序。
+- `PowerShaderWarmupCpu` 保留 GLES 主包来源、正文、宿主和实际生成程序键检查，不按路径放宽。特效私有材质只能在原节点与发射器均销毁、源和参数一致后复用。后台静音提交成功且应用暂停后才允许暂停确认归属的普通音乐总线，恢复只释放自己的暂停；战斗、外接、未知路由不操作。`TYPE_TELEPHONY` 是通话端口，不计作媒体输出；仍须至少一个已知内置输出。`AndroidAudioLifecycle.Tests` 覆盖失焦、暂停、恢复顺序与路由，真机还要观察首声与恢复。
+- 地图合绘不能因开场章节横幅自行退树而永久失效；进入绘图工具、地图父层迁移或路径变化时须恢复原绘制。检查 `Main.PowerMapPathCpu.cs` 及无 MOD 真机 `map dots` 日志。
+
+- `PowerShaderCatalog` 仅接收实际 `Shader.Code`（LF）的 SHA-256；VisualShader 用 Godot 生成结果，`#include` 还要核对实际 `ShaderInclude.Code`。跨版本共用正文、按混合模式区分变体；来源与宿主结构独立检查，禁止用路径代替内容、改写共享资源或订阅全树来补覆盖。`PowerSavingArt` 仅遍历已审计工厂、宿主和原版嵌套场景，不能遍历真实卡牌所在的子视口、改写 Spine 槽或就地修改粒子过程材质。`PowerSavingUi` 保留菜单输入拦截、原版补间和受伤重播；`PowerSavingScreens` 与 `PowerSavingEffects` 对显式拷贝和消费者一并处理，灰度层移至已存在的子视口合成，额外内容恢复原边界。
+- 省电变体优先于普通兼容替换；原版和省电程序分别按实际画布用途准备，GLES 缓存和学习指纹包含启动省电开关。`FramePreparation.Tests` 可用 `STS2_FRAME_POWER_PCK` 指定本地各版原版 PCK（缺省复用 `STS2_FRAME_FLOOR_PCK`），真实 GLES 对照菜单、红边、读屏、嵌套卡牌、MOD、内容修改、预热与实例隔离。无原版输入时仍验证变体绘制与错误正文拒绝。实机核对菜单开合和点击、低血重播、攻击与异常卡、不同暗港图层及瀑布、兼容开关切换、冷缓存重启。
+
+- `PowerSavingBackgrounds` 只处理原版背景工厂、菜单和先古背景。`PowerParticles*` 按宿主、贴图、发射器和过程材质形状选择跨版 CPU/GPU 密度或运动变体。只在首次播放前调整实际 `Amount`，既有 Spine、背景和复用发射器不得叠减；持续环境 GPU 配合插值，CPU 仅有原生插值时限频，极短寿命及一次性效果不改步长。所有者和素材来源须校验，漂移/弹道仅浅复制匹配的过程材质，不动共享曲线、原版控制器缓存和回能兼容。GLES 准备两类程序，不改变原生粒子批量预模拟资格。
+- 不得全局 patch 粒子 setter；喷射、蒸汽仅替换形状验证通过的事件赋值，保留次数变化、信号与重启顺序。卡牌拖尾只调整初值，金币、治疗、蓄力、动态宽度、子发射器链、轨迹、等待 `Finished` 的命中/格挡/地火/仪式兽等必须跳过。`FramePreparation.Tests` 的 `--power-only` 配合原版 PCK 检查粒子模拟、动态赋值、原生绘制、共享隔离与重复入树；手测沙瀑水花、喷油、事件与卡牌。
+- `PowerSavingEffects` 按已知场景和材质减少非必要读屏，不依赖着色器兼容开关，不改共享资源。上述文件都需在 legacy 清单中。用 `FramePreparation.Tests` 两种形状分别在未设置 `STS2_FRAME_POWER_SAVING`（缺键默认开）、`0`（显式关）和 `1`（显式开）下跑真实 GLES。真机对照同帧率的普通战斗、无厌沙虫、帝皇蟹、攻击特效和关闭后重启。
+- `PowerSavingLights` 仅简化暗港已核对的原版反射，Soul Fysh / Lagavulin Matriarch 仅在对应房间槽位复用 01_a、04_a/b。粒子混合组不能去裁剪，保持原水光 UV 与时间，拒绝的组不能再被通用火焰路径改写。`PowerSavingScenery` 复用密林连续三层静态底图，同一目标可合入 03_a/b 的静态绘制，不隐藏父节点或冻结实时雾层；增删子节点、换图、缩放和显隐变化必须失效，失败回前三层或原绘，离房释放唯一目标。两项随真实 GLES 回归核对像素、绘制数、资源隔离和退出。
+- `PowerMapDrawings` / `PowerCardIntent` 只调度原版子视口，不暂停上层逻辑、不遍历卡牌场景。未知版本、MOD 或额外消费者保留原路。`FramePreparation.Tests` 需覆盖载入、多人同步与擦除，预览切牌、父级显隐、重新入树和恢复后首帧。两文件同步 legacy 注入清单。
+- `PowerWorldLayers` 只重挂暗港普通房间远景 00 的画布 RID，01 只取底图，灯光和角色仍实时绘制。以 `PowerSavingScenery.EffectiveSize` 计算 75% 目标，稳定时 24 Hz；换图、显隐、移除或脚本变化还原。`PowerCardFaces` 仅缓存静止格子中连续的普通插画和卡框，最多 24 张、8 MiB、每帧两张；滚动、费用/文字覆盖、缩放、着色与回池不可留下旧内容。
+- `PowerUnderlay` 仅在无 MOD 单人战斗已经暂停且背板稳定时复用战场，不冻结处理、输入、前景或整个根视口。只在实际捕获期间持有房间 `_sts2_combat_snapshot`，`CombatSpineVisibility` 不把暂时退出画布当成离屏。关闭、过渡、失焦、尺寸或归属变化必须恢复。三类文件同步 legacy 清单；`FramePreparation.Tests -- --power-only` 覆盖两种布局、真实场景和像素、模拟输入及重入，另跑 `CombatHotPath.Tests -- --visibility-only`。
+- `PowerSavingSpine` 覆盖原版与普通 MOD，精简的是随角色挂载的装饰效果，不动骨骼时间轴、槽顺序或攻击信号，不可批量清空 `SpineSlotNode` 材质。开关与预热、遮挡暂停独立；`FramePreparation.Tests` 需覆盖 MOD 效果与重复挂载，`SpineWarmup.Tests` 需检查多插槽前后遮盖、完全透明后重新显现、120 Hz 姿态、一次命中/完成及材质切换。原生合批另看 [构建护栏](build-runtime-and-verification.md)。
+
 ## 4. Shader 兼容与 Maleoon 降级（`ShaderCompatibilityPatches`）
 
 - 仅在 `shader_compatibility_mode` 开启时生效：`NGame._Ready` 后按开关订阅单节点 `SceneTree.NodeAdded`，同批节点在父子 `_Ready` 栈结束后的 idle 回调合并处理；关闭退订清队列；设置变更由 canonical display apply、游戏内开关、DevTools apply 同步刷新；**禁止**恢复 `Node.AddChild`/`AddChildSafely` 双重递归扫描（仅初始/启用允许一次遍历）。
@@ -91,12 +113,20 @@
 
 ## 5. Android 音频约束
 
+- **正常播放**：仅 `GodotMixerHost` 可用、原版音频代理及 `Master.bank` 命中且有 `_sts2_audible_v1` 的组合启用播放桥。`bus:/master/music` 上仅允许跳过固定形状、精确 0 dB 的 A 低架，不动 B 高通、Limiter、其他音效或播放时间轴。不能以静音路径数据作为有声收益。测量需核实 FMOD 总线非零、非 mute、音乐和环境事件未虚拟化，并按首章分支比较。退树或晚加载 MOD 释放自身优化；缺旧接口时保留原音频。
+
+- **系统外放静音时的 FMOD Mixer**：仅 `PowerAudioCpu` 原版准入通过后订阅 `GodotMixerHost`。信号 `android_silent_speaker(int)` 只有 `1` 可以接管 `bus:/master` 的独立 mute 位。不得通过暂停、写 volume、跳过事件、停 Studio 更新或改变采样率/缓冲区实现。不可接管已静音、已暂停、非原总线；未知输出、失焦、退树、脚本替换、MOD 接管时只撤销自身持有的 mute。保留后台静音和音乐暂停的独立归属。`Main.PowerAudioCpu.cs` 测重入和退出；真机 `Android mixer:` 配合两条首章音乐分支、Perfetto 的 `FMOD mixer`/`FMOD stream` 分线程核算，不将不同曲目的单次比较当作节电比例。
+
+- **前台 FMOD（`PowerAudioCpu`）**：首菜单、已知版本、无 MOD、功耗开启、原包 `audio_manager_proxy.gdc` 和 remap 匹配才可安装。原生单监听器须已经提交相同变换且未被锁定；移动、退树和换脚本时只撤销自身持有的锁。仅无参数 `PlayOneShot` 省去空字典和参数遍历，保留原音量（含静音预热）、缺失事件诊断、每次创建/播放/释放、参数重载及循环语义。不得限频 `FmodServer.update()`，不得跨 bank 缓存事件或描述。回归 `FramePreparation.Tests` 的 `--power-only`、`AndroidAudioLifecycle.Tests`；真机以 `Android foreground audio` 与 FMOD 线程 Perfetto 对照核实。
+
 - **FMOD 2.03.06 三件套**：core、Studio 与 Godot release 桥必须作为配套单元同步（构建前 SHA 校验，拒绝 2.02 或混搭，移除依赖未打包 `libfmodL` 的旧 debug 桥）。
 - **JNI 合约（`tools/android/fmod-shim/org/fmod/FMOD.java`）**：同时提供 `getDevices(int)` 与旧 `getAudioDevices(int)`，一致过滤 remote-submix（type 25）；USB/蓝牙/有线输出增删须**同时**通知 `SetOutputEnumerationChanged` 与 `OutputAAudioHeadphonesChanged`（输入通知失败不挡输出通知）；保留默认媒体路由，不强扬声器、不启通话 SCO；BLE/助听禁用低延迟；重复 `FMOD.init` 幂等，close 后旧 callback 不影响新会话。
 - **`audio_compatibility_mode`**：`GodotApp.onCreate()` 在 native FMOD 初始化前读当前 profile settings 写入 shim；开启后 `supportsAAudio()`/`supportsLowLatency()` 返 `false`，需重启生效，不控制后台静音。
 - **后台静音（`AndroidAudioLifecyclePatches`）**：独立注册，`NGame._Ready` 后仅 patch 原版 `NMuteInBackgroundHandler` 自己声明的 `_Notification`（不得提前 patch 继承的 `_Ready/_Process`）。按 `PrefsSave.MuteInBackground` 立即设 FMOD/Godot 音量并调 `FmodServer.update()` 提交命令（不依赖停帧后无法完成的 Tween/deferred）；仅 application resumed + application focused + window focused 全满足才恢复最新 `SettingsSave.VolumeMaster`。不改用户音量、不恢复固定音量、不手调 `GodotLib` 焦点、不重建 viewport；offline bootstrap 不含此 patch。回归：`port-mod/tests/AndroidAudioLifecycle.Tests`（`HarmonyReferenceDir` 指向 `android/assets/dotnet_bcl`）。
 
 ## 6. 窗口显示与生命周期硬约束
+
+- **完整性能面板**：`Render` 使用 `DisplaySettingsPatches` 提交后的实际目标（含战斗、恢复与 native 回退），尺寸无效或恢复失败显示 `unknown`；不能取窗口、逻辑视口或设置预设代替，也不能逐帧回读。`Window` 单列。Godot 4.5.1 回归：`"$GODOT_BIN" --headless --path port-mod/overlay --script ../tests/PerformanceOverlay.gd`。
 
 - **唯一写入者（`DisplaySettingsPatches`）**：根 Window 的 `ContentScaleMode`/`ContentScaleAspect`/`ContentScaleSize` 唯一写入者，始终 `CanvasItems`；逻辑 owner 优先级 `PortraitCompat > FixedAspect > UiScaleAuto`。仅显式 `android_screen_rotation_mode=portrait` 启用 `PortraitCompat`（`Expand`、1080 宽按 native 短/长边算高，不改写画面比例与 `user://ui_scale.cfg`）。owner 必须在任何 Window setter 前发布，setter compare-before-set，保留 `_isApplyingDisplaySettings` 重入保护与 single-flight deferred 队列；**禁止**其他 patch 直接写 `ContentScale*`。
 - **动态渲染分辨率（`fullscreen_render_size`）与战斗降分辨率（`android_combat_render_scale_*`）**：不接管逻辑 `ContentScale`。所有高层 `CanvasItems` setter 完成后，从 `GetVisibleRect().Size × abs(GetStretchTransform().Scale)` 重算 native attachment `A`，按 uniform Expand 换算同比例实际目标 `R`（自定义边长上限 `max(4096, native 长边)`），再且只再调 `RenderingServer.ViewportSetRenderDirectToScreen(false)`、`ViewportSetSize(R)` 与 renderer-side `ViewportSetGlobalCanvasTransform` 补偿；**禁止**写 `window.GlobalCanvasTransform`。`0x0` 必须显式恢复 `A` 与原 server canvas transform。`android_combat_render_scale_enabled` 默认关闭，配套比例 `android_combat_render_scale_percent`（默认 `80`，范围 `50–100`）；仅在开启、横屏、自动 `0x0` 且实际战斗同时满足时按比例缩放 renderer 目标，战斗结束/Reset/离房按战斗归属恢复，resize/resume 重算，不改变 Window/输入/Surface/显式预设/特效或动画。Window `SizeChanged`/resume/Ready/resume repair 后幂等重投（缓存仅用于日志，不跳过生命周期重投）。回归：`ScreenRotationSettingsTest`、`AndroidSettingsMerge.Tests`、`test-resource-safety.sh`。

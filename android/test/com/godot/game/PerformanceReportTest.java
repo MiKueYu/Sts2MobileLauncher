@@ -197,6 +197,138 @@ public class PerformanceReportTest {
 		assertTrue(Double.isNaN(report.all.p95Ms));
 	}
 
+	private static String discharge(long second, int currentUa) {
+		return "{\"event\":\"system\",\"elapsed_ns\":" + second * 1_000_000_000L
+			+ ",\"plugged\":0,\"battery_status\":3,\"battery_mv\":4000,\"battery_current_ua\":" + currentUa + "}\n";
+	}
+
+	@Test public void legacyPowerWeightsUnevenIntervalsAndMatchesFrameReturnsByTime() throws Exception {
+		PerformanceReport.Power power = PerformanceReport.read(recording("{\"event\":\"session_start\",\"schema\":1}\n"
+			+ discharge(10, -500_000) + discharge(13, -1_000_000) + discharge(11, -1_500_000) + """
+			{"event":"frames","samples":[[10000000000,-1,1,1,0],[11000000000,1,1,1,0],[10500000000,1,1,1,-1],[13000000000,1,1,1,0],[14000000000,1,1,1,0]]}
+			{"event":"session_end"}
+			""")).power;
+		// 2 → 6 W for 1 s, then 6 → 4 W for 2 s. The last second has no battery data.
+		assertEquals(4_000_000_000L, power.spanNs);
+		assertEquals(3_000_000_000L, power.coveredNs);
+		assertEquals(14.0 / 3, power.meanW, 1e-9);
+		assertEquals(14.0 / 3.6, power.energyMwh, 1e-9);
+		assertEquals(3, power.frames);
+		assertEquals(14_000.0 / 3, power.mjPerFrame, 1e-9);
+		assertEquals(3.0 / 14, power.fpsPerW, 1e-9);
+	}
+
+	@Test public void dischargeUnitsAndPolarityAreInferredWithoutDeviceMetadata() throws Exception {
+		for (int raw : new int[]{-1000000, 1000000, -1000, 1000}) {
+			String text = discharge(0, raw) + discharge(1, raw * 2) + discharge(2, raw);
+			for (int voltage : new int[]{4000, 4000000}) {
+				PerformanceReport report = PerformanceReport.read(recording(HEADER + text.replace("\"battery_mv\":4000", "\"battery_mv\":" + voltage)));
+				PerformanceReport.Power power = report.power;
+				assertEquals(6, power.meanW, 1e-9);
+				assertEquals(12 / 3.6, power.energyMwh, 1e-9);
+				assertEquals(8, power.peakW, 1e-9);
+				assertEquals(Math.signum(raw) * 2000, power.battery.currentMa(report.systems.get(1)), 1e-9);
+				assertEquals(4, PerformanceBattery.volts(report.systems.get(1)), 1e-9);
+			}
+		}
+	}
+
+	@Test public void conflictingUnitsOrSignsNeverGetRescaledIndividuallyOrBridged() throws Exception {
+		for (int outlier : new int[]{-1000, 1000000, Integer.MAX_VALUE}) {
+			PerformanceReport report = PerformanceReport.read(recording(HEADER + discharge(0, 1000) + discharge(1, 1000)
+				+ discharge(2, outlier) + discharge(3, 1000) + discharge(4, 1000)));
+			assertEquals(4, report.power.samples);
+			assertEquals(2_000_000_000L, report.power.coveredNs);
+			assertEquals(8.0 / 3.6, report.power.energyMwh, 1e-9);
+			assertTrue(Double.isNaN(report.power.battery.currentMa(report.systems.get(2))));
+		}
+		for (String readings : new String[]{discharge(0, 900), discharge(0, 1) + discharge(1, 1),
+				discharge(0, -900000) + discharge(1, 900000), discharge(0, 900) + discharge(1, 900000)}) {
+			PerformanceReport.Power power = PerformanceReport.read(recording(HEADER + readings)).power;
+			assertEquals(PerformanceBattery.Issue.UNCERTAIN, power.battery.issue);
+			assertEquals(0, power.samples);
+			assertTrue(Double.isNaN(power.meanW));
+		}
+	}
+
+	@Test public void ambiguousDischargeScaleCannotTurnMilliwattsIntoWatts() throws Exception {
+		// At 4 V these could mean 50–60 mW or 50–60 W. Repetition cannot resolve the units.
+		PerformanceReport report = PerformanceReport.read(recording(HEADER + discharge(0, 12500)
+			+ discharge(1, 13500) + discharge(2, 15000)));
+		assertEquals(PerformanceBattery.Issue.UNCERTAIN, report.power.battery.issue);
+		assertTrue(Double.isNaN(report.power.meanW));
+		assertTrue(Double.isNaN(report.power.battery.currentMa(report.systems.get(1))));
+	}
+	@Test public void chargingSamplesCannotVoteForDischargeUnitsOrDirection() throws Exception {
+		String plugged = discharge(0, -1000000) + discharge(1, -1000000) + discharge(2, -1000000);
+		plugged = plugged.replace("\"plugged\":0", "\"plugged\":2");
+		String charging = discharge(3, -1000000).replace("\"battery_status\":3", "\"battery_status\":2");
+		PerformanceReport report = PerformanceReport.read(recording(HEADER + plugged + charging
+			+ discharge(4, 750) + discharge(5, 1250)));
+		PerformanceReport.Power power = report.power;
+		assertTrue(Double.isNaN(power.battery.currentMa(report.systems.get(0))));
+		assertEquals(2, power.samples);
+		assertEquals(1_000_000_000L, power.coveredNs);
+		assertEquals(4, power.meanW, 1e-9);
+		assertEquals(PerformanceBattery.Issue.EXTERNAL, PerformanceReport.read(recording(HEADER + plugged)).power.battery.issue);
+		assertEquals(PerformanceBattery.Issue.STATUS, PerformanceReport.read(recording(HEADER + charging)).power.battery.issue);
+		assertEquals(PerformanceBattery.Issue.CURRENT, PerformanceReport.read(recording(HEADER + discharge(0, 0))).power.battery.issue);
+		assertEquals(PerformanceBattery.Issue.VOLTAGE, PerformanceReport.read(recording(HEADER + discharge(0, 750)
+			.replace("\"battery_mv\":4000", "\"battery_mv\":-1"))).power.battery.issue);
+	}
+
+	@Test public void powerPercentilesIncludeValidReadingsWithoutRequiringFrameSamples() throws Exception {
+		StringBuilder text = new StringBuilder(HEADER);
+		for (int i = 1; i <= 20; i++) text.append(discharge(i, -250_000 * i));
+		PerformanceReport.Power power = PerformanceReport.read(recording(text.toString())).power;
+		assertEquals(19_000_000_000L, power.spanNs);
+		assertEquals(power.spanNs, power.coveredNs);
+		assertEquals(19, power.p95W, 0);
+		assertEquals(20, power.peakW, 0);
+		assertEquals(10.5, power.meanW, 1e-9);
+		assertTrue(Double.isNaN(power.mjPerFrame));
+		assertTrue(Double.isNaN(power.fpsPerW));
+	}
+
+	@Test public void powerNeverBridgesExternalSupplyInvalidReadingsOrLongGaps() throws Exception {
+		PerformanceReport.Power power = PerformanceReport.read(recording(HEADER + discharge(0, -1_000_000)
+			+ discharge(1, -1_000_000) + """
+			{"event":"system","elapsed_ns":2000000000,"plugged":2,"battery_status":3,"battery_mv":4000,"battery_current_ua":-5000000}
+			{"event":"frames","samples":[[500000000,1,1,1,0],[2000000000,1,1,1,0],[6000000000,1,1,1,0],[12000000000,1,1,1,-1]]}
+			""" + discharge(3, -500_000) + discharge(4, 400_000) + discharge(5, -1_000_000)
+			+ discharge(9, -500_000) + discharge(12, -500_000))).power;
+		assertEquals(4_000_000_000L, power.coveredNs);
+		assertEquals(2.5, power.meanW, 1e-9);
+		assertEquals(4, power.peakW, 0);
+		assertEquals(10.0 / 3.6, power.energyMwh, 1e-9);
+		assertEquals(2, power.frames);
+		assertEquals(5000, power.mjPerFrame, 1e-9);
+	}
+
+	@Test public void invalidBatteryFieldsAndDuplicateTimesDoNotCreateZeroWattIntervals() throws Exception {
+		PerformanceReport.Power power = PerformanceReport.read(recording(HEADER + """
+			{"event":"system","elapsed_ns":1,"battery_status":3,"battery_mv":4000,"battery_current_ua":-1000000}
+			{"event":"system","elapsed_ns":2,"plugged":0,"battery_mv":4000,"battery_current_ua":-1000000}
+			{"event":"system","elapsed_ns":3,"plugged":0,"battery_status":2,"battery_mv":4000,"battery_current_ua":-1000000}
+			{"event":"system","elapsed_ns":4,"plugged":0,"battery_status":3,"battery_mv":-1,"battery_current_ua":-1000000}
+			{"event":"system","elapsed_ns":5,"plugged":0,"battery_status":3,"battery_mv":4000}
+			{"event":"system","elapsed_ns":6,"plugged":0,"battery_status":3,"battery_mv":4000,"battery_current_ua":"-1000000"}
+			""" + discharge(1, Integer.MIN_VALUE) + discharge(2, 0) + discharge(3, -800_000) + discharge(3, -800_000))).power;
+		assertEquals(2, power.samples);
+		assertEquals(3.2, power.peakW, 1e-9);
+		assertEquals(0, power.coveredNs);
+		assertTrue(Double.isNaN(power.meanW));
+		assertTrue(Double.isNaN(power.energyMwh));
+	}
+
+	@Test public void lostFramesSuppressEfficiencyButNotBatteryEnergy() throws Exception {
+		PerformanceReport.Power power = PerformanceReport.read(recording(HEADER + discharge(0, -1_000_000)
+			+ "{\"event\":\"frames\",\"dropped_samples\":1,\"samples\":[[500000000,1,1,1,0]]}\n" + discharge(1, -1_000_000))).power;
+		assertEquals(4.0 / 3.6, power.energyMwh, 1e-9);
+		assertTrue(Double.isNaN(power.mjPerFrame));
+		assertTrue(Double.isNaN(power.fpsPerW));
+	}
+
 	@Test public void cancellationIsNotSwallowedAsARecoverableRecordingError() throws Exception {
 		File file = recording(HEADER + "{\"event\":\"frames\",\"samples\":[[9000000,9000000,1000000,1000000,0]]}");
 		PerformanceReport.Point point = PerformanceReport.read(file).all.points.get(0);

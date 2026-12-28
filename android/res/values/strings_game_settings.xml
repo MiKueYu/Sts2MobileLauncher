@@ -4,6 +4,7 @@
     <string name="game_settings_header">Extra Settings</string>
     <string name="game_settings_hint">Changes take effect after restarting the game.</string>
     <string name="launch_game">Launch Game</string>
+    <string name="launch_prepare_progress">Preparing game files\u2002%1$d%%</string>
     <string name="native_loading_title">Loading STS2</string>
     <string name="native_loading_starting">Starting native runtime…</string>
     <string name="native_loading_verifying">Verifying launch files…</string>
@@ -410,8 +411,8 @@
     <string name="lan_custom_player_id_help">Disabled by default. You can enter numbers, English text, or other text such as Chinese. The game will automatically map the text above to a stable internal player ID for LAN reconnect / conflict debugging.</string>
     <string name="show_mobile_emoji_button_switch">Show multiplayer emoji button</string>
     <string name="show_mobile_emoji_button_help">Controls whether the floating emoji button is shown in multiplayer on mobile. Turn this off if you want a cleaner screen.</string>
-    <string name="max_multiplayer_enabled_switch">Enable custom max multiplayer players</string>
-    <string name="max_multiplayer_enabled_help">When enabled, the in-game max player setting takes effect. More than 4 players is experimental: the compatibility pack expands treasure relic and rest-site character slots, but other vanilla screens may still assume 4 players. Disable this to use the vanilla 4-player limit and reduce potential MOD conflicts.</string>
+    <string name="max_multiplayer_enabled_switch">Customize LAN lobby size</string>
+    <string name="max_multiplayer_enabled_help">For new built-in LAN games, the host can set a limit of 2–7 players in-game, including the host. The original protocol cannot admit an eighth player. More than 4 is experimental. Daily runs and lobbies created with this option off keep the 4-player limit.</string>
     <string name="quick_sl_enabled_switch">Enable quick save/load (retry button)</string>
     <string name="quick_sl_enabled_help">When enabled, a Retry button is added to the pause menu during single-player runs, allowing you to reload the last autosave. Turn this off to avoid potential mod conflicts.</string>
     <string name="section_scale">Scale</string>
@@ -979,6 +980,8 @@
     <string name="fps_limit">Frame rate</string>
     <string name="fps_unlimited">Unlimited</string>
     <string name="font_scale">Font size</string>
+    <string name="power_saving_mode_switch">Power optimization</string>
+    <string name="power_saving_mode_hint">Reduces repeated CPU work and simplifies lighting and particles. Some effects and textures may look softer. Distant scenery can update less often, and backgrounds may pause behind menus. The FPS cap stays the same. Takes effect on the next game launch.</string>
     <string name="shader_compatibility_switch">Shader compatibility</string>
     <string name="shader_compatibility_hint">Use simpler mobile-safe shader variants where available.</string>
     <string name="gles_cache_disable_title">Disable OpenGL shader cache</string>
@@ -1301,6 +1304,7 @@
     <string name="zip_import_cancelled">Import cancelled.</string>
     <string name="save_zip_empty">The ZIP contains no save files. Your saves were not changed.</string>
     <string name="status_import_game_payload_cancelled">Game import cancelled.</string>
+    <string name="error_game_payload_zip">Cannot extract the game ZIP. Check or recreate the archive. Details: %1$s</string>
     <string name="status_busy_extract_bundled_payload">Extracting bundled game…</string>
     <string name="status_busy_clear_game_payload">Clearing game payload…</string>
     <string name="status_import_game_payload_done">Game payload ready: %1$s</string>
@@ -1501,7 +1505,7 @@ Last error: %4$s</string>
     <string name="steam_auth_notification_cancel">Cancel</string>
     <string name="steam_error_login_cancelled_or_interrupted">Steam login was cancelled or stopped before a resumable request was available. Start the login again.</string>
     <string name="steam_error_timeout">Steam did not respond in time. Check your network or accelerator and try again.</string>
-    <string name="steam_error_connection_lost">Steam could not reconnect the saved login request before its deadline. Check the network or accelerator and try again.</string>
+    <string name="steam_error_connection_lost">Steam disconnected. Check your network and retry the operation.</string>
     <string name="steam_error_cm_unreachable">Could not reach a Steam CM server. Check DNS/network/accelerator settings and try again.</string>
     <string name="steam_error_invalid_password">Steam rejected the account name or password. Check the Steam account name and password, then try again.</string>
     <string name="steam_error_guard_code">Steam Guard rejected or expired the code. Enter a fresh code and try again.</string>

@@ -48,10 +48,9 @@ import com.google.android.material.snackbar.Snackbar;
 
 import com.godot.game.steam.auth.SteamAuthStore;
 import com.godot.game.steam.cloud.SteamCleanExitTracker;
-import com.godot.game.steam.cloud.Sts2SteamCloudSyncManager;
+import com.godot.game.CloudSaveSession.Provider;
 import com.godot.game.steam.core.SteamSettings;
 import com.godot.game.webdav.WebDavSettings;
-import com.godot.game.webdav.WebDavSyncManager;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -113,6 +112,8 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	private boolean pendingCompatRecommendationLaunch;
 	private boolean preLaunchLocalSnapshotCreated;
 	private boolean cleanExitMaintenanceChecked;
+	private final CloudRetryMonitor cloudRecovery = new CloudRetryMonitor(this::onCloudNetworkReady);
+	private boolean cloudNetworkReady;
 	private int currentTabId = R.id.nav_game;
 	private volatile boolean importDestroyed;
 	private List<ExtraSettingsRepository.PreparedModImport> activeModImports = new ArrayList<>();
@@ -125,7 +126,7 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	private Intent pendingPickerResult;
 	private ExtraSettingsRepository.ModSelection[] pendingModExport;
 	private boolean returningFromModExport;
-	private Runnable cancelLaunchPreparation;
+	private LaunchRequest launchRequest;
 	private final Handler startupHandler = new Handler(Looper.getMainLooper());
 	private final Runnable continueStartup = this::continueStartupWhenIdle;
 
@@ -146,7 +147,10 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 			pendingModExport = (ExtraSettingsRepository.ModSelection[]) savedInstanceState.getSerializable("pending_mod_export");
 		}
 		// Resolving the selected roots also bootstraps launch profiles, on the readiness worker.
-		ModInstallReadiness.open(this, repository::ensureAppDirectories, () -> openSettings(savedInstanceState));
+		ModInstallReadiness.open(this, () -> {
+			MonoModTempCleanup.PROCESS.schedule(getFilesDir());
+			repository.ensureAppDirectories();
+		}, () -> openSettings(savedInstanceState));
 	}
 
 	private void openSettings(Bundle savedInstanceState) {
@@ -189,7 +193,7 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 			} else if (!returningFromModExport) {
 				refreshCurrentScreen();
 			}
-			maybeRunCleanExitSteamCloudPush();
+			startSaveMaintenance();
 		}
 		returningFromModExport = false;
 		updateCompatReleaseDialog();
@@ -199,6 +203,11 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	@Override
 	protected void onPause() {
 		resumed = false;
+		// Readiness rechecks in-flight work on resume. Once it has handed off to the
+		// animation, leaving the launcher must not start a game from the background.
+		if (launchRequest != null && launchRequest.cancelWork == null && !isFinishing()) launchRequest.cancel();
+		cloudRecovery.stop();
+		cloudNetworkReady = false;
 		compatForegroundGeneration++;
 		startupHandler.removeCallbacks(continueStartup);
 		if (homePage != null) homePage.setPageActive(false);
@@ -208,6 +217,7 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	@Override
 	protected void onDestroy() {
 		importDestroyed = true;
+		if (launchRequest != null) launchRequest.cancel();
 		zipPasswords.dismiss();
 		if (payloadProgress != null) payloadProgress.dismiss();
 		startupHandler.removeCallbacks(continueStartup);
@@ -297,7 +307,7 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 		deliverPendingPickerResult();
 		maybeRunLaunchUpdateCheck();
 		maybeAutoExtractBundledPayload();
-		maybeRunCleanExitSteamCloudPush();
+		startSaveMaintenance();
 	}
 
 	private void configureNavigationBar(NavigationBarView navigationBar, int activeIndicatorWidth) {
@@ -1509,6 +1519,9 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 					payloadProgress = null;
 					if (control.isCancelled() || exception instanceof ZipImport.Cancelled || isImportCancelledException(exception)) {
 						showMessage(getString(R.string.status_import_game_payload_cancelled));
+					} else if (exception instanceof java.util.zip.ZipException) {
+						String detail = exception.getMessage() == null ? exception.toString() : exception.getMessage();
+						showSnackbar(getString(R.string.error_game_payload_zip, detail), Snackbar.LENGTH_LONG);
 					} else {
 						showError(exception);
 					}
@@ -2439,78 +2452,42 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 
 	private void prepareAndStartGameAfterOptionalSteamCloudPull() {
 		if (SteamSettings.shouldPullBeforeLaunch(this) && SteamAuthStore.readAuthMaterial(this) != null) {
-			runSteamCloudPullThenMaybeWebDavPull();
-			return;
+			pullBeforeLaunch(Provider.STEAM, this::runWebDavPullThenLaunchIfEnabled);
+		} else {
+			runWebDavPullThenLaunchIfEnabled();
 		}
-		runWebDavPullThenLaunchIfEnabled();
-	}
-
-	private void runSteamCloudPullThenMaybeWebDavPull() {
-		if (busy) {
-			return;
-		}
-		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.steam_operation_progress_title), getString(R.string.steam_cloud_auto_pull_busy));
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				createPreLaunchLocalSaveSnapshotIfNeeded();
-				String result = new Sts2SteamCloudSyncManager(this).pullAll((percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showMessage(result);
-					runWebDavPullThenLaunchIfEnabled();
-				});
-			} catch (Exception exception) {
-				Sts2SteamCloudSyncManager.CloudConflictException conflict = findSteamCloudConflict(exception);
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (conflict != null) {
-						showSteamCloudLaunchConflictDialog(conflict);
-					} else {
-						showSteamCloudLaunchFailureDialog(exception);
-					}
-				});
-			}
-		}, "sts2-steam-cloud-prelaunch").start();
 	}
 
 	private void runWebDavPullThenLaunchIfEnabled() {
-		if (!WebDavSettings.shouldPullBeforeLaunch(this) || !WebDavSettings.isConfigured(this)) {
+		if (WebDavSettings.shouldPullBeforeLaunch(this) && WebDavSettings.isConfigured(this)) {
+			pullBeforeLaunch(Provider.WEBDAV, this::prepareAndStartGame);
+		} else {
 			prepareAndStartGame();
-			return;
 		}
-		if (busy) {
-			return;
-		}
-		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.webdav_operation_progress_title), getString(R.string.webdav_cloud_auto_pull_busy));
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				createPreLaunchLocalSaveSnapshotIfNeeded();
-				String result = new WebDavSyncManager(this).pullAll((percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showMessage(result);
-					prepareAndStartGame();
-				});
-			} catch (Exception exception) {
-				WebDavSyncManager.CloudConflictException conflict = findWebDavCloudConflict(exception);
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (conflict != null) {
-						showWebDavCloudLaunchConflictDialog(conflict);
-					} else {
-						showWebDavCloudLaunchFailureDialog(exception);
-					}
-				});
+	}
+
+	private void pullBeforeLaunch(Provider provider, Runnable next) {
+		if (busy) return;
+		CloudSaveDialog.Operation operation = new CloudSaveDialog.Operation(this, provider, value -> busy = value, result -> {
+			if (result.error == null) {
+				showMessage(result.message);
+				next.run();
+				return;
 			}
-		}, "sts2-webdav-cloud-prelaunch").start();
+			boolean steam = provider == Provider.STEAM;
+			new MaterialAlertDialogBuilder(this)
+				.setTitle(steam ? R.string.steam_cloud_launch_sync_failed_title : R.string.webdav_cloud_launch_sync_failed_title)
+				.setMessage(getString(steam ? R.string.steam_cloud_launch_sync_failed_message : R.string.webdav_cloud_launch_sync_failed_message, result.message))
+				.setNegativeButton(android.R.string.cancel, null)
+				.setNeutralButton(steam ? R.string.steam_cloud_open_center : R.string.webdav_open_center, (dialog, which) -> {
+					if (steam) openSteamAccount();
+					else openWebDavCloud();
+				})
+				.setPositiveButton(R.string.launch_anyway, (dialog, which) -> prepareAndStartGame())
+				.show();
+		});
+		operation.before = this::createPreLaunchLocalSaveSnapshotIfNeeded;
+		operation.run(CloudSyncQueue.Action.PULL, false);
 	}
 
 	private void createPreLaunchLocalSaveSnapshotIfNeeded() {
@@ -2527,158 +2504,71 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 		}
 	}
 
-	private void showSteamCloudLaunchConflictDialog(Sts2SteamCloudSyncManager.CloudConflictException conflict) {
-		String message = getString(
-			R.string.steam_cloud_conflict_message,
-			conflict.getConflictCount(),
-			conflict.getConflictSummary(8)
-		);
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.steam_cloud_conflict_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.steam_cloud_conflict_keep_cloud, (dialog, which) -> runSteamCloudOperationThenLaunch(getString(R.string.steam_cloud_auto_pull_busy), (manager, progressListener) -> manager.pullAll(true, progressListener)))
-			.setPositiveButton(R.string.steam_cloud_conflict_keep_local, (dialog, which) -> runSteamCloudOperationThenLaunch(getString(R.string.steam_cloud_auto_push_busy), (manager, progressListener) -> manager.pushLocalChanges(true, progressListener)))
-			.show();
-	}
-
-	private void runSteamCloudOperationThenLaunch(String busyMessage, SteamCloudOperation operation) {
-		if (busy) {
-			return;
-		}
-		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.steam_operation_progress_title), busyMessage);
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				String result = operation.run(new Sts2SteamCloudSyncManager(this), (percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showMessage(result);
-					runWebDavPullThenLaunchIfEnabled();
-				});
-			} catch (Exception exception) {
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showSteamCloudLaunchFailureDialog(exception);
-				});
+	private void startSaveMaintenance() {
+		if (busy) return;
+		if (!cleanExitMaintenanceChecked) {
+			cleanExitMaintenanceChecked = true;
+			if (SteamCleanExitTracker.consumeIfRecent(this)) {
+				runSaveMaintenance(false);
+				return;
 			}
-		}, "sts2-steam-cloud-launch-resolution").start();
-	}
-
-	private void showSteamCloudLaunchFailureDialog(Exception exception) {
-		String message = getString(R.string.steam_cloud_launch_sync_failed_message, exception.getMessage() == null ? exception.toString() : exception.getMessage());
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.steam_cloud_launch_sync_failed_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.steam_cloud_open_center, (dialog, which) -> openSteamAccount())
-			.setPositiveButton(R.string.launch_anyway, (dialog, which) -> prepareAndStartGame())
-			.show();
-	}
-
-	private void showWebDavCloudLaunchConflictDialog(WebDavSyncManager.CloudConflictException conflict) {
-		String message = getString(
-			R.string.webdav_cloud_conflict_message,
-			conflict.getConflictCount(),
-			conflict.getConflictSummary(8)
-		);
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.webdav_cloud_conflict_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.webdav_cloud_conflict_keep_cloud, (dialog, which) -> runWebDavCloudOperationThenLaunch(getString(R.string.webdav_cloud_auto_pull_busy), (manager, progressListener) -> manager.pullAll(true, progressListener)))
-			.setPositiveButton(R.string.webdav_cloud_conflict_keep_local, (dialog, which) -> runWebDavCloudOperationThenLaunch(getString(R.string.webdav_cloud_auto_push_busy), (manager, progressListener) -> manager.pushLocalChanges(true, progressListener)))
-			.show();
-	}
-
-	private void runWebDavCloudOperationThenLaunch(String busyMessage, WebDavCloudOperation operation) {
-		if (busy) {
-			return;
 		}
+		if (resumed) cloudRecovery.start(this);
+	}
+
+	private void onCloudNetworkReady() {
+		cloudNetworkReady = true;
+		retryCloudUploadsIfIdle();
+	}
+
+	@Override public void onWindowFocusChanged(boolean focused) {
+		super.onWindowFocusChanged(focused);
+		if (focused) retryCloudUploadsIfIdle();
+	}
+
+	private void retryCloudUploadsIfIdle() {
+		if (!cloudNetworkReady || busy || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+		cloudNetworkReady = false;
+		if (CloudSyncQueue.hasAutomatic(this)) runSaveMaintenance(true);
+	}
+
+	private void runSaveMaintenance(boolean retry) {
 		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.webdav_operation_progress_title), busyMessage);
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				String result = operation.run(new WebDavSyncManager(this), (percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showMessage(result);
-					prepareAndStartGame();
-				});
-			} catch (Exception exception) {
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showWebDavCloudLaunchFailureDialog(exception);
-				});
-			}
-		}, "sts2-webdav-cloud-launch-resolution").start();
-	}
-
-	private void showWebDavCloudLaunchFailureDialog(Exception exception) {
-		String message = getString(R.string.webdav_cloud_launch_sync_failed_message, exception.getMessage() == null ? exception.toString() : exception.getMessage());
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.webdav_cloud_launch_sync_failed_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.webdav_open_center, (dialog, which) -> openWebDavCloud())
-			.setPositiveButton(R.string.launch_anyway, (dialog, which) -> prepareAndStartGame())
-			.show();
-	}
-
-	private void maybeRunCleanExitSteamCloudPush() {
-		if (busy || cleanExitMaintenanceChecked) {
-			return;
-		}
-		// Check the small, single-use marker before opening either credential store.
-		cleanExitMaintenanceChecked = true;
-		if (SteamCleanExitTracker.consumeIfRecent(this)) runCleanExitSaveMaintenance();
-	}
-
-	private void runCleanExitSaveMaintenance() {
-		if (busy) {
-			return;
-		}
-		busy = true;
-		String initialMessage = getString(R.string.status_busy_create_local_save_snapshot);
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.cloud_operation_progress_title), initialMessage);
-		progressDialog.show();
+		int label = retry ? R.string.cloud_retry : R.string.status_busy_create_local_save_snapshot;
+		SteamOperationProgressDialog progress = new SteamOperationProgressDialog(this, getString(R.string.cloud_operation_progress_title), getString(label));
+		progress.show();
 		new Thread(() -> {
 			List<String> results = new ArrayList<>();
-			try {
-				boolean shouldPushSteam = SteamSettings.shouldPushAfterCleanExit(this) && SteamAuthStore.readAuthMaterial(this) != null;
-				WebDavSettings.Config webDav = WebDavSettings.readConfig(this);
-				boolean shouldPushWebDav = webDav.isConfigured() && WebDavSettings.CLOUD_MODE_FULL_AUTO.equals(webDav.cloudMode);
-				runOnUiThreadIfActive(() -> progressDialog.setProgress(0, getString(R.string.status_busy_create_local_save_snapshot)));
-				new LocalSaveSnapshotManager(this).createAutomaticSnapshot("clean-exit");
-				if (shouldPushSteam) {
-					String result = new Sts2SteamCloudSyncManager(this).pushLocalChanges(false, (percent, message) -> runOnUiThreadIfActive(() -> progressDialog.setProgress(percent, message)));
-					results.add(result);
+			if (!retry) {
+				try {
+					new LocalSaveSnapshotManager(this).createAutomaticSnapshot("clean-exit");
+				} catch (Exception error) {
+					results.add(getString(R.string.local_save_snapshot_title) + ": " + error.getMessage());
 				}
-				if (shouldPushWebDav) {
-					String result = new WebDavSyncManager(this).pushLocalChanges(false, (percent, message) -> runOnUiThreadIfActive(() -> progressDialog.setProgress(percent, message)));
-					results.add(result);
-				}
-				runOnUiThreadIfActive(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (!results.isEmpty()) {
-						showMessage(String.join("\n", results));
-					}
-				});
-			} catch (Exception exception) {
-				runOnUiThreadIfActive(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					showError(exception);
-				});
 			}
-		}, "sts2-clean-exit-save-maintenance").start();
+			List<CloudSyncQueue.Result> uploads = CloudSyncQueue.uploads(this, retry,
+				(percent, message) -> runOnUiThreadIfActive(() -> progress.setProgress(percent, message)));
+			boolean failed = !results.isEmpty();
+			for (CloudSyncQueue.Result upload : uploads) {
+				results.add(upload.message);
+				failed |= upload.error != null;
+			}
+			boolean review = failed;
+			runOnUiThreadIfActive(() -> {
+				busy = false;
+				progress.dismiss();
+				if (!retry && resumed) cloudRecovery.start(this);
+				if (results.isEmpty()) return;
+				String summary = String.join("\n\n", results);
+				if (!review) {
+					showMessage(summary);
+					return;
+				}
+				new MaterialAlertDialogBuilder(this).setTitle(R.string.cloud_results).setMessage(summary)
+					.setPositiveButton(R.string.cloud_dashboard, (dialog, which) -> new CloudSaveDialog(this).show())
+					.setNegativeButton(android.R.string.cancel, null).show();
+			});
+		}, "sts2-save-maintenance").start();
 	}
 
 	private void runOnUiThreadIfActive(Runnable action) {
@@ -2689,157 +2579,57 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 		});
 	}
 
-	private void runSteamCloudOperationWithDialog(String busyMessage, boolean refreshAfterSuccess, SteamCloudOperation operation) {
-		if (busy) {
-			return;
-		}
-		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.steam_operation_progress_title), busyMessage);
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				String result = operation.run(new Sts2SteamCloudSyncManager(this), (percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (refreshAfterSuccess) {
-						refreshCurrentScreen();
-					}
-					showMessage(result);
-				});
-			} catch (Exception exception) {
-				Sts2SteamCloudSyncManager.CloudConflictException conflict = findSteamCloudConflict(exception);
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (conflict != null) {
-						showSteamCloudConflictDialog(conflict);
-					} else {
-						showError(exception);
-					}
-				});
-			}
-		}, "sts2-steam-cloud-operation").start();
-	}
-
-	private void showSteamCloudConflictDialog(Sts2SteamCloudSyncManager.CloudConflictException conflict) {
-		String message = getString(
-			R.string.steam_cloud_conflict_message,
-			conflict.getConflictCount(),
-			conflict.getConflictSummary(8)
-		);
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.steam_cloud_conflict_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.steam_cloud_conflict_keep_cloud, (dialog, which) -> runSteamCloudOperationWithDialog(getString(R.string.steam_status_cloud_busy), true, (manager, progressListener) -> manager.pullAll(true, progressListener)))
-			.setPositiveButton(R.string.steam_cloud_conflict_keep_local, (dialog, which) -> runSteamCloudOperationWithDialog(getString(R.string.steam_status_cloud_busy), true, (manager, progressListener) -> manager.pushLocalChanges(true, progressListener)))
-			.show();
-	}
-
-	private Sts2SteamCloudSyncManager.CloudConflictException findSteamCloudConflict(Throwable exception) {
-		Throwable current = exception;
-		while (current != null) {
-			if (current instanceof Sts2SteamCloudSyncManager.CloudConflictException) {
-				return (Sts2SteamCloudSyncManager.CloudConflictException) current;
-			}
-			Throwable next = current.getCause();
-			if (next == current) {
-				break;
-			}
-			current = next;
-		}
-		return null;
-	}
-
-	private void runWebDavCloudOperationWithDialog(String busyMessage, boolean refreshAfterSuccess, WebDavCloudOperation operation) {
-		if (busy) {
-			return;
-		}
-		busy = true;
-		SteamOperationProgressDialog progressDialog = new SteamOperationProgressDialog(this, getString(R.string.webdav_operation_progress_title), busyMessage);
-		progressDialog.show();
-		new Thread(() -> {
-			try {
-				String result = operation.run(new WebDavSyncManager(this), (percent, message) -> runOnUiThread(() -> progressDialog.setProgress(percent, message)));
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (refreshAfterSuccess) {
-						refreshCurrentScreen();
-					}
-					showMessage(result);
-				});
-			} catch (Exception exception) {
-				WebDavSyncManager.CloudConflictException conflict = findWebDavCloudConflict(exception);
-				runOnUiThread(() -> {
-					busy = false;
-					progressDialog.dismiss();
-					if (conflict != null) {
-						showWebDavCloudConflictDialog(conflict);
-					} else {
-						showError(exception);
-					}
-				});
-			}
-		}, "sts2-webdav-cloud-operation").start();
-	}
-
-	private void showWebDavCloudConflictDialog(WebDavSyncManager.CloudConflictException conflict) {
-		String message = getString(
-			R.string.webdav_cloud_conflict_message,
-			conflict.getConflictCount(),
-			conflict.getConflictSummary(8)
-		);
-		new MaterialAlertDialogBuilder(this)
-			.setTitle(R.string.webdav_cloud_conflict_title)
-			.setMessage(message)
-			.setNegativeButton(android.R.string.cancel, null)
-			.setNeutralButton(R.string.webdav_cloud_conflict_keep_cloud, (dialog, which) -> runWebDavCloudOperationWithDialog(getString(R.string.webdav_status_cloud_busy), true, (manager, progressListener) -> manager.pullAll(true, progressListener)))
-			.setPositiveButton(R.string.webdav_cloud_conflict_keep_local, (dialog, which) -> runWebDavCloudOperationWithDialog(getString(R.string.webdav_status_cloud_busy), true, (manager, progressListener) -> manager.pushLocalChanges(true, progressListener)))
-			.show();
-	}
-
-	private WebDavSyncManager.CloudConflictException findWebDavCloudConflict(Throwable exception) {
-		Throwable current = exception;
-		while (current != null) {
-			if (current instanceof WebDavSyncManager.CloudConflictException) {
-				return (WebDavSyncManager.CloudConflictException) current;
-			}
-			Throwable next = current.getCause();
-			if (next == current) {
-				break;
-			}
-			current = next;
-		}
-		return null;
-	}
-
 	private void prepareAndStartGame() {
-		if (busy) {
-			return;
-		}
+		if (busy) return;
 		busy = true;
-		showMessage(getString(R.string.status_busy_prepare_launch));
-		GameLaunchPreparationManager preparation = new GameLaunchPreparationManager(this);
-		cancelLaunchPreparation = ModInstallReadiness.run(this, () -> {
-			createPreLaunchLocalSaveSnapshotIfNeeded();
-			preparation.prepareForLaunch();
-		}, () -> Snackbar.make(findViewById(android.R.id.content), R.string.mod_install_waiting, Snackbar.LENGTH_INDEFINITE)
-			.setAction(android.R.string.cancel, v -> {
-				if (cancelLaunchPreparation != null) cancelLaunchPreparation.run();
-				cancelLaunchPreparation = null;
-				busy = false;
-			}).show(), () -> {
-			cancelLaunchPreparation = null;
+		launchRequest = new LaunchRequest();
+		launchRequest.start();
+	}
+
+	private final class LaunchRequest {
+		private final LaunchProgress progress = new LaunchProgress(findViewById(android.R.id.content));
+		private final GameLaunchPreparationManager preparation = new GameLaunchPreparationManager(GameSettingsActivity.this);
+		private Runnable cancelWork;
+		private Snackbar waiting;
+
+		void start() {
+			preparation.setProgressListener(percent -> runOnUiThreadIfActive(() -> {
+				if (launchRequest == this) progress.advance(percent);
+			}));
+			cancelWork = ModInstallReadiness.run(GameSettingsActivity.this, () -> {
+				createPreLaunchLocalSaveSnapshotIfNeeded();
+				preparation.prepareForLaunch();
+			}, this::waitForMods, this::ready, exception -> {
+				cancel();
+				showError(exception);
+			});
+		}
+
+		private void waitForMods() {
+			waiting = Snackbar.make(findViewById(android.R.id.content), R.string.mod_install_waiting, Snackbar.LENGTH_INDEFINITE)
+				.setAction(android.R.string.cancel, v -> {
+					if (launchRequest == this && cancelWork != null) cancel();
+				});
+			waiting.show();
+		}
+
+		private void ready() {
+			cancelWork = null;
+			if (waiting != null) waiting.dismiss();
+			progress.complete(() -> {
+				if (!resumed || isFinishing() || isDestroyed()) return;
+				startActivity(preparation.preparedIntent(GodotApp.createLaunchIntent(GameSettingsActivity.this, true)));
+				finish();
+			});
+		}
+
+		void cancel() {
+			if (cancelWork != null) cancelWork.run();
+			if (waiting != null) waiting.dismiss();
+			progress.dismiss();
+			launchRequest = null;
 			busy = false;
-			startActivity(preparation.preparedIntent(GodotApp.createLaunchIntent(this, true)));
-			finish();
-		}, exception -> {
-			cancelLaunchPreparation = null;
-			busy = false;
-			showError(exception);
-		});
+		}
 	}
 
 	private void installBundledCompatPacksInBackground(boolean showResult) {
@@ -3246,14 +3036,6 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 			this.pack = pack;
 			this.kind = kind;
 		}
-	}
-
-	private interface SteamCloudOperation {
-		String run(Sts2SteamCloudSyncManager manager, Sts2SteamCloudSyncManager.ProgressListener progressListener) throws Exception;
-	}
-
-	private interface WebDavCloudOperation {
-		String run(WebDavSyncManager manager, WebDavSyncManager.ProgressListener progressListener) throws Exception;
 	}
 
 	private boolean isSilentSettingsSavedMessage(String message) {

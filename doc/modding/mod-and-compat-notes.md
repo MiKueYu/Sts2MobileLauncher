@@ -59,6 +59,8 @@ mod_manifest.json
 
 `ModsPage` 采用紧凑 Material 3 顶栏：顶部为 MOD 总开关和药丸搜索框，导入、分组、创意工坊、排序、筛选、MOD 方案入口统一放在可横向滚动的 Chip 操作组中。NexusMods 商店 Activity 仍保留在工程内，但主 MOD 页入口暂时隐藏。
 
+打开 MOD 页即可输入搜索词。首次扫描时列表区留空，扫描完成后分组和卡片一起淡入；关闭系统动画时直接显示。重新扫描时，原列表留在当前位置，扫描完成后再开放编辑。滚动、搜索和筛选不会重播入场动画。
+
 本地 MOD、工坊浏览、下载管理分别记住卡片布局。自动模式按可用宽度分栏，也可手动选列表或网格；空间不足时仍使用单列。本地 MOD 页用搜索栏图标切换，网格中分组标题和展开详情占整行。展开卡片可查看本地安装、更新日期：更新保留首次安装时间，重复导入相同内容不算更新；卸载再安装重新计时。旧安装缺少的日期、尚未更新的日期显示为 `—`。能关联到当前 MOD 目录下工坊记录的条目，可点 Steam 图标打开对应的工坊详情。
 
 MOD 卡片默认折叠，只显示左侧拖拽手柄、名称、版本/作者和启用开关；展开后显示完整描述、分类、可点击跳转文件浏览器的清单路径（主题色+下划线）、作者、依赖、最低游戏版本，以及右下角图标按钮：选中、备注、信息、导出、删除；超长描述默认截断到 10 行并提供“显示更多”。可为每个 MOD 设置本地显示备注名（保存在 `sts2_mod_profiles` 的 `mod_notes`，只用于启动器 UI），有备注时卡片主标题显示备注名，原名显示在版本号前的元信息行中。启动器会自动探查清单 `dependencies`、`min_game_version`、`has_pck`/`has_dll` 与对应文件、以及 `settings.save` 中原版 `ModSettings.ModList` 平面手工顺序是否把被依赖 MOD 排在依赖它的 MOD 之后：有问题时该 MOD 卡片以黄色描边高亮，AppBar 标题旁显示黄色警告图标与问题 MOD 数量，点击打开 BottomSheet；问题列表按紧凑 MOD 卡片展示名称、版本/作者和逐条警告，警告正文为白色且缺失依赖等关键对象用红色高亮。若存在顺序问题，BottomSheet 提供“自动修复加载顺序”按钮（按原版 `ModManager.SortModList` 的依赖拓扑规则重写平面 `mod_list`，不改分组顺序）。MOD 列表按“前置库 / 内容模组 / 用户新建分组 / 未分组”分区，分组右侧可收起/展开。长按卡片左侧手柄可跨分组或组内拖拽排序，长按分组 header 可移动整个分组；拖拽开始会触发一次轻微震动反馈，列表中会插入半透明虚线 ghost 占位并用 LayoutTransition 平滑让位。用户新建、重命名、删除分组以及把 MOD 分到某组只会更新本地 `sts2_mod_profiles` SharedPreferences 中的 `mod_groups`、`hidden_mod_groups`、`mod_group_assignments`、`mod_group_order` 与 `mod_order`，不会创建、重命名、删除或移动 MOD 文件/目录。旧版本遗留的 `.sts2_mod_group` 标记目录仍会作为初始 UI 分组兼容读取；删除或重命名这类旧分组时只写隐藏/映射元数据，不改真实路径。游戏进程内读取的是 `settings.save` 的平面 `mod_list`，并仍会按原版 `ModManager` 再做依赖拓扑排序。
@@ -104,6 +106,8 @@ MOD 卡片默认折叠，只显示左侧拖拽手柄、名称、版本/作者和
 
 从启动器选择本地游戏本体、MOD、兼容包、存档或完整备份时，普通 ZIP 直接导入；遇到 ZipCrypto 或 AES 加密的 ZIP 才弹出密码框，包括首项未加密、后续文件加密的情况。按原样输入密码（包括首尾空格），输错可直接重试，取消则停止本次导入。多选 MOD 按包询问，不跨包复用或保存密码。存档先完整解压到临时目录，再替换当前配置的存档目录；输错或取消不会清空原存档。内置包、后台下载和签名更新不弹密码框。
 
+本体 ZIP 解压途中出错会直接停止，保留原有游戏，不再从头解压。遇到 `invalid stored block lengths` 等错误时，可先在电脑上测试压缩包完整性，再重新传输或从游戏目录重新打包。
+
 本地 MOD、Nexus 下载和 Workshop 下载目录中如果只包含一个归档文件，启动器会把它当作一次归档导入；单个 SAF 文件也会先按内容签名/名称识别。ZIP 使用 Java 解包，其他常见格式交给 `libarchive-android`：RAR/RAR5、7z、tar 及 gzip/bzip2/xz/zstd/lz4 压缩的 tar、单流压缩文件、cab、cpio、ar、lha 和 libarchive 构建支持的其它归档格式。导入 payload 使用同一套非 ZIP 解包器，SteamPipe 已下载目录不改变。
 
 归档只会展开到 app-private staging，并继续经过 MOD manifest、路径和文件覆盖检查。为避免归档炸弹或特殊文件逃逸，非 ZIP 归档拒绝加密条目、符号链接、硬链接、设备/套接字等特殊文件、路径穿越和超出条目/展开总量限制的输入；限制为 200,000 个条目、单文件 8 GiB、总展开 16 GiB。非 ZIP 多卷归档必须由 libarchive 能从用户选择的主文件解析；加密的非 ZIP 归档需要先在可信设备解密后再导入。归档支持是离线导入能力，不改变运行时 MOD 加载协议。
@@ -121,6 +125,8 @@ MOD 卡片默认折叠，只显示左侧拖拽手柄、名称、版本/作者和
 - 点击有 Steam 身份的作者名查看该作者在本游戏的作品，返回或在侧栏点“全部 MOD”退出。列表与详情显示 Steam 发布时间和更新时间；详情将作者提供的版本和已安装 MOD 的本地清单版本分开显示，缺失的版本不从更新日期或 manifest ID 推测。列表、详情和下载记录里的历史图标可读 Steam 更新说明的第一页，也可打开 Steam 完整记录。从下载管理打开详情时，本地版本、更新和删除操作对应点开的分支，不会改选同一条目的其他分支。
 
 **下载管理**
+
+在列表或网格中点下载，原按钮位置会显示进度环和停止按钮，旁边卡片的位置和焦点保持不变。下载时可以继续滚动或查看详情，回到该条目时会显示当前进度。要查看排队顺序或取消等待中的任务，请打开“已下载”。
 
 - 顶栏搜索可输入标题、MOD ID、工坊 ID 或分支。点右上角调节图标弹出带图标的菜单。状态筛选、默认排序、安装时间和卡片布局旁会显示当前值，点开子菜单即可切换；也可直接进入多选或查看待清理的缺失记录数。默认按最近安装显示全部，时间按本机安装记录计算，与工坊浏览设置独立；检查更新仍检查全部记录。点状态查看分支、来源、安装与更新信息，点卡片进入工坊详情。
 - 长按记录进入多选，可全选当前筛选结果中属于当前 MOD 目录的条目，批量下载或删除。下载沿用各记录分支和现有下载源规则，等待项和进行中任务可以单独取消。选好分支后，切到后台或离开工坊，下载及无冲突的导入仍由 Android 前台服务处理。允许通知后可从通知查看进度、停止传输或点回下载管理；拒绝通知不影响下载。需要选择分支或确认覆盖时，请回到工坊处理。强制停止或系统终止进程后不保证恢复。
@@ -240,7 +246,7 @@ Java 附加设置页通过 `ExtraSettingsRepository` 写入当前 launch profile
 | `v0.114.0` public beta（保留） | `v0.114.0` | `.env`: `STS2_ORIGINAL_V1140_REFERENCE_DIR` 或 `STS2_ORIGINAL_V1140_ROOT` | `original-v0.114.0` |
 | `v0.115.0` public beta（当前） | `v0.115.0` | `.env`: `STS2_ORIGINAL_V1150_REFERENCE_DIR` 或 `STS2_ORIGINAL_V1150_ROOT` | `original-v0.115.0` |
 
-本地 matrix 和默认内置的官方 `v0.8.1` 签名包都包含 12 个 target。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 仍分开记录，复用 `original-v0.111.0`、现有 V1110 引用及 `STS2_TARGET_1110`，不新增 flavor 或 V1111 变量。Workshop `auto` 优先使用 payload 的 Steam 来源分支，归档没有该字段时才回落到 target 的 `steam_branch`；不能只给旧 beta variant 追加 .1 的版本/SHA。
+本地 matrix 和默认内置的官方 `v0.8.2` 签名包都包含 12 个 target。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 仍分开记录，复用 `original-v0.111.0`、现有 V1110 引用及 `STS2_TARGET_1110`，不新增 flavor 或 V1111 变量。Workshop `auto` 优先使用 payload 的 Steam 来源分支，归档没有该字段时才回落到 target 的 `steam_branch`；不能只给旧 beta variant 追加 .1 的版本/SHA。
 
 开发步骤建议：
 
@@ -304,7 +310,8 @@ v0.115.0 的 MOD 启动保留原版 `ModHelper.GetLogText()` 日志路径及一�
 - 普通 MOD loader 的目标是尽量复用游戏原本的 scanner、dependency sort 和 TryLoadMod，减少与 PC 行为分叉。
 - 移动联机表情按钮只补齐 Android 入口，不复制反应协议：`MobileReactionButtonPatches` 复用 payload 的 `NReactionWheel` 私有 marker/wedge 状态和 `NReactionContainer.DoLocalReaction`，触摸选择逻辑保持参考实现的中心 deadzone 与八方向分区。`show_mobile_emoji_button` 必须从 Android companion settings 读取，以便 launcher、游戏内设置和 DevTools 修改后生效；Android 运行时判断同时接受 `OS.HasFeature("mobile")` 和 `OS.GetName()=="Android"`，避免导入 PC PCK 时 feature tag 缺失导致节点已安装却一直隐藏。按钮在 `NReactionContainer.InitializeNetworking()` / `DeinitializeNetworking()` 后立即刷新，并以原生 `Timer.timeout` 信号低频覆盖已建立的多人同步、多人大厅（可见远程玩家容器）以及角色/奖励/战斗等待面板。兼容程序集使用普通 `Microsoft.NET.Sdk`，没有游戏程序集 `Godot.NET.Sdk` 生成的虚回调分发胶水；动态按钮的按下必须显式连接 `Control.gui_input`，拖动/释放必须由原版 `NGame._Input` Harmony postfix 转交，不能只覆盖兼容类 `_GuiInput` / `_Input` / `_Process`。触摸事件使用 viewport 坐标，因此按钮中心必须通过 `GetGlobalTransformWithCanvas()` 计算，轮盘位置必须把 viewport 目标中心逆变换到父 CanvasItem 后修正；禁止把触摸位置直接与 canvas `GlobalPosition` 混算。发送时也不得把 viewport 中心直接传给 `NReactionContainer.DoLocalReaction`：先用 reaction container 的完整 CanvasItem 变换逆变换为 control-space 位置，原版本地 `NReaction` 动画和 `ReactionSynchronizer` 的 normalized position 才会使用同一可见点。wedge 的 `_defaultPosition` 是 `_Ready()` 时缓存值，可能在响应式父尺寸稳定前失效；移动入口必须在首次显示时捕获八个 wedge 当前中性位置、父尺寸和 anchor，按当前轮盘尺寸重算并写回每项 `_defaultPosition`，显示/隐藏时终止旧 tween 并立即复位，避免依次选择八项后全部落到右下旧基准；不得删除原版 25px 径向选中强调。状态日志必须包含 platform feature、设置值、network ready、scene 和按钮坐标；交互日志必须区分 press、wheel show、实际/请求中心、alignment error、wedge reset、release/react、dispatch 的 texture/viewport/control position 和失败。不要新增 Android 自有 reaction message 类型或固定网络消息 ID。
 - LAN 兼容层只适配 Android transport/UI/settings/player/save；`MessageTypes` 消息发现与排序、`NetMessageBus` 序列化/反序列化必须继续由匹配版本的原版程序集负责。不要维护 Android 固定消息表，也不要仅按内置类型重建排序，否则会同时破坏未修改 PC 联机和普通 MOD 自定义 `INetMessage`。
-- `max_multiplayer_players > 4` 是实验性 host/lobby 容量，不代表原版所有玩法 UI 已支持任意人数。`ExtendedMultiplayerRoomPatches` 只补齐已确认的确定性四槽故障：宝箱按同步器遗物数量动态创建 holder、保护默认焦点并分散手势，休息点在原版按玩家索引前创建角色容器；不得在该补丁中重写宝箱生成、投票/奖励归属、休息点选项或网络消息。修改后运行 `port-mod/tools/test-extended-multiplayer-rooms.sh` 和完整 active target matrix。
+- `max_multiplayer_players` 只控制内置 LAN 新房间（2–7 人，含房主；每日挑战或关闭自定义时为 4 人）。原版加入响应和开局消息都只能传输最多 7 人的名单。旧设置超过 7 时按 7 读取，不自动覆盖原值；续局不裁剪存档名单。8 人以上需要各端使用相互兼容的协议扩展，不能只调高房主或客户端设置。
+- 5–7 人仍属实验功能。`ExtendedMultiplayerRoomPatches` 按实际人数处理房间 UI，不能按内置新房上限截断：宝箱按同步器遗物数量动态创建 holder、保护默认焦点并分散手势，休息点在原版按玩家索引前创建角色容器；不得在该补丁中重写宝箱生成、投票/奖励归属、休息点选项或网络消息。修改后运行 `port-mod/tools/test-extended-multiplayer-rooms.sh` 和完整 active target matrix。
 - 所有 active target 保持同一套 Android/Mono MOD 初始化不变式：加载 MOD 前仅准备原版 shadow，占位不写入 canonical `ModelDb._contentById`，不提前计算任何 MOD 模型 ID。`Get<T>()`、`Get(Type)`、`GetById<T>` / `GetByIdOrNull<T>` 及类别 getter 的按键读取均可访问 shadow；canonical 真实内容优先，原版 ID、泛型上下文、转换及错误语义不变。不得逐个 patch 共享 native 方法体的闭合泛型方法；字典 prefix 按 canonical 实例过滤，phase 1 发布同一对象后移除。
   每个 MOD initializer 的 `Contains(Type)` shield 只隐藏非原版类型命中早期原版 shadow 的情况；同一类型的真实重复不隐藏。`AbstractModel.InitId()` 仅在 `ModelIdSerializationCache.Init()` 前跳过早调用，之后由 `ModelDb.InitIds()` 正常初始化，不提前分配 net ID。全部 MOD patch 生效后，phase 1 发布 shadow 并按最终 ID 注册 MOD 占位，phase 2 原地构造。v0.109.x 起的 `ModelDb.Init(Type[]? injectedModelTypes = null)` 仍对 null 使用 two-phase，显式注入集合保留原版路径。回归入口为 `port-mod/tools/test-modeldb-shadow-placeholder.sh`。
 - `DeferredModPatchQueue` 按目标延迟 UI/Godot、带静态初始化器的模型，以及 `AssetSets` 等静态初始化会间接读取模型或消费池的类型；辅助方法、迭代器、静态字段与构造器调用纳入判断。ID 计算、类型发现和安全注册 patch 仍立即应用，不能提前冻结池或放宽原版 `AddModelToPool` 的迟到注册检查。读取模型的 `HarmonyTargetMethods` / `HarmonyTargetMethod` 工厂在执行前整体排队，初始化后原样重放，保留逐目标 prepare/cleanup。合成回归覆盖资源 eager cctor、前后池注册、冻结边界、失败隔离与重复 flush；真实 Loadout 工厂的既有 smoke 覆盖 1205 个目标。
@@ -359,7 +366,9 @@ schema 2 family manifest（节选；完整包包含上表 12 个 target）：
   "schema": 2,
   "pack_id": "sts2-android-compat",
   "display_name": "STS2 Android Compatibility",
-  "compat_version": "0.8.1-dev.1",
+  "compat_version": "0.8.2",
+  "compat_revision": 802,
+  "supported_runtimes": ["mono", "coreclr"],
   "channel": "mixed",
   "targets": [
     {

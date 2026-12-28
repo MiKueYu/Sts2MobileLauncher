@@ -8,6 +8,7 @@
 - **Payload ZIP 归一化读取**：payload ZIP 工具必须用归一化名称对应的原始 `ZipInfo` 读取校验、依赖与重打包内容，兼容反斜杠与单顶层目录，不得归一化后再用新字符串查原 ZIP；重名归一化条目拒绝歧义。回归：`tools/package/test_payload_zip.py`。
 - **`PayloadManager` 导入链**：
   - 支持 SAF 选择常见归档（ZIP 及 libarchive 支持的 RAR/RAR5/7z/tar 等）与直装版 assets 内置 `payload/SlayTheSpire2.zip`。
+  - 普通 ZIP 仅在 `ZipFile` 打开中央目录时报 `ZipException` 时尝试流式读取。开始处理条目后不得因解压失败、路径拒绝、写入错误或取消而从头重读；由导入事务清理临时文件。回归：`ZipImportTest`。
   - 必需文件：`SlayTheSpire2.pck`、`release_info.json`、`data_sts2_windows_x86_64/sts2.dll`、`data_sts2_windows_x86_64/sts2.deps.json`、`data_sts2_windows_x86_64/sts2.runtimeconfig.json`。
   - 流程：复制私有临时文件算 sha256 → 安全解压到 staging（Zip Slip canonical path 防护、单顶层目录展平、backup/rollback、取消控制）→ 校验 PCK magic 与必需文件 → 对私有 PCK copy 做 length-preserving Sentry metadata patch → 写 `.payload_manifest.json` → 原子安装到 `<files>/payloads/<payload_id>/game/`。
   - **Sentry PCK patch schema 2**：同时识别旧 `SentryInit` 与 v0.110.0 的 C# `SentryBootstrap` autoload；旧 APK 留下的 schema 1 记录在升级后必须重新扫描并刷新 manifest PCK SHA，不能仅因已有 `pck_patches` 对象就跳过。
@@ -29,7 +30,7 @@
 <files>/steam/cloud/<profile_id>/                 # Steam Cloud manifest、baseline、备份与诊断
 <files>/webdav/cloud/<slot>/                      # WebDAV manifest、baseline、备份与诊断
 <files>/automation/                               # ADB 自动化调试 token、inbox、runs/result
-<files>/save-snapshots/profiles/<profile_id>/     # 本地存档快照 zip（默认保留最近 5 个）
+<files>/save-snapshots/profiles/<profile_id>/     # 本地存档快照 zip（默认保留最近 5 个未保护快照）
 <files>/compat-packs/<pack_id>/                   # 已安装兼容包（schema 2 在 variants/<target_id>/ 下）
 <files>/launcher/selected_instance.json           # 当前启动配置解析结果
 <files>/launcher/selected_game_version.json       # legacy 兼容诊断记录
@@ -45,6 +46,8 @@
 ```
 
 - **原生 `HOME` 与 `tmp` 红线**：`AndroidRuntimeEnvironment.configure()` 在 `Sts2Application.onCreate()` 中、Godot/Mono 之前初始化，启动准备与 `GodotApp.onCreate()` 保留同一兜底。`HOME` 固定为 `<files>`，先创建并写探测 `.config`；HOME 与 temp 初始化独立且串行幂等，失败部分可重试，HOME 失败不得阻断既有 Harmony temp。当前 Mono `ApplicationData` 使用 `HOME/.config`（不读 `XDG_CONFIG_HOME`）且缓存环境与特殊目录；**禁止**仅改 Java system property、等用户 MOD `.cctor` 失败后再改 HOME，或在同一进程按 profile 反复切换 HOME。不修改 Colorless Run 等普通 MOD DLL；MOD 自有 `.config` 应用级共享，不自动进入隔离存档/快照/云同步。回归：`AndroidRuntimeEnvironmentTest`。
+
+- **MonoMod 临时程序集**：启动器就绪与直启准备共用 `MonoModTempCleanup`，每进程只在后台、VM 加载前取一次文件名清单，再异步删除。不要从 `Application.onCreate()`（也在崩溃页进程执行）、存储扫描或运行中的 VM 触发重新枚举。只处理 `<files>/tmp/` 顶层 `MonoMod_DMD_[0-9a-f]{32}\.dll` 普通文件，不递归、不跟随链接，不依赖修改时间。回归：`MonoModTempCleanupTest`、`CompatLaunchReadinessTest`。
 
 ## 3. Steam 登录、SteamPipe 下载与 Manifest 选择
 
@@ -70,11 +73,13 @@
 ## 4. 本地快照、Steam Cloud 与 WebDAV 云存档安全基线
 
 - **Profile Account Root 约束**：本地快照、Steam Cloud 与 `WebDavCloudActivity` 必须使用当前 profile 解析出的 account root（`save_mode=global` 为 `<files>/default/<account>`，`save_mode=isolated` 为 `<files>/instances/<profile_id>/default/<account>`），不得写死全局 `<files>/default/1`。
-- **本地存档快照（`LocalSaveSnapshotManager`）**：启动前创建 `before-launch`，干净退出回设置后创建 `clean-exit`，恢复前创建 `before-restore`，默认保留最近 5 个。快照写 `.part` 后校验发布；恢复前校验中央目录、schema 1 清单、长度与 CRC，再可回滚替换；staging/rollback **不得**放在会被全局账号发现扫描的 `<files>/default/` 下，恢复失败不裁剪旧恢复点。回归：`LocalSaveSnapshotSafetyTest`。
+- **本地存档快照（`LocalSaveSnapshotManager`）**：启动前创建 `before-launch`，干净退出回设置后创建 `clean-exit`，恢复前创建 `before-restore`。时间线的手动收藏和锁定相互独立，任一有效都不计入默认 5 个滚动名额。schema 1 扩展的游戏版本与 MOD 环境不得反推旧档。写 `.part` 后校验发布；预览校验中央目录、清单、长度、CRC 与存档，恢复前复核选择再可回滚替换；staging/rollback 不得放在账号扫描目录内，失败不裁剪旧恢复点。回归：`LocalSaveSnapshotSafetyTest`、`SaveTimelineTest`。
+- **比较与重试**：`SavePreview` 只解析已知存档和每档最近的数字时间戳 `.run`，单文件 8 MiB；`build_id` 是历史版本，账号 `mod_settings` 不是关卡依赖。`CloudSaveSession` 固定配置、账号根、服务和目标；旧基线无归属不可作为共同祖先。只读预览不写远端、不推进基线。强制选择要重新核对双方文件，禁止持久化覆盖授权。`CloudSyncQueue` 只保存不含凭证的作用域摘要、操作、结果与待重试指纹。干净退出两项服务单独处理，仅全自动、无待处理拉取、写入前断线的上传可在前台网络验证后重试一次；重读配置/指纹和远端清单，开始新游戏撤销自动许可，部分写入、手动操作和冲突不自动重放。回归：`SavePreviewTest`、`CloudManagementTest`、`CloudSyncSafetyTest`。
 - **双云同步共同基线规则**：baseline 只能推进已确认内容相同的文件；跳过上传/拉取或部分成功时保留未同步文件的共同祖先；旧 `local_sha1 != remote_sha1` 记录不可信，须按无共同基线要求显式选择；非强制拉取不得覆盖仅本地变化的文件。拉取前分别在 `files/steam/cloud/<profile_id>/backups/` 与 `files/webdav/cloud/<slot>/backups/` 建备份。
+- **已结算对局**：普通拉取仅在本机同档位的当前局和备份均不存在、远端文件逐一匹配已绑定的共同基线、校验后的 `start_time` 与 `rng.seed` 对应本地同目录 `history/<start_time>.run` 内的 `start_time`、`seed` 和布尔 `win` 时，才跳过该局存档或备份的安装。单人、联机和 `.backup` 均需检查；不得根据文件缺失、传入的历史、文件时间或其他档位的历史推断删除。保留远端文件、备份、冲突确认和显式强制拉取。回归：`CloudManagementTest`、`CloudSyncSafetyTest`、`SavePreviewTest`。
 - **白名单与命名空间**：Steam/WebDAV 白名单均含 `profile.save` 与 `modded/profile.save`；普通与 MOD namespace 不合并（纯 UI MOD 也可能切 modded）。WebDAV 远端路径 `<base>/SlayTheSpire2/saves/<slot>/`（`.sts2re/manifest.json` 存 SHA-1），不做远端删除镜像，`settings.save` 仅在显式开启实验开关时同步。
 - **Steam Cloud 路径与上传批处理**：新上传使用裸 RemoteStorage SDK 文件名，**禁止**自动加 `%GameInstall%/`（真实请求返 `NoMatch`）；若远端清单返回该前缀，本地映射大小写不敏感并兼容斜杠，更新保留原始远端名。非空上传计划必须在 `BeginAppUploadBatch.files_to_upload` 声明实际文件名，再逐文件 begin/transfer/commit，不保留空声明别名。回归：`SteamCloudPathMapperTest`、`CloudSyncSafetyTest`（`tools/android/gradle-with-s2-env.sh testMonoReleaseUnitTest`）。
-- **Steam Cloud IPv6/NAT64 红线**：DNS 预解析结果必须经 `ServerRecord.createServer(host, port, WEB_SOCKET)` 分开传地址与端口；**禁止**重用 JavaSteam 1.6.0 的 `createWebSocketServer(String)`（冒号拆分会在 IPv6/NAT64 下把 `ff9b` 当端口）。`last-websocket-cm-endpoint.txt` 保持 `[IPv6]:port` / `IPv4:port` 格式，由 URI authority 解析构造，不改服务器优先级、不强关 IPv6。回归：`SteamCloudEndpointTest`。
+- **Steam Cloud CM 与文件传输**：保留目录候选 → 成功缓存 → 默认端点，在 Steam 候选内复用 `SteamNetworkRoutes` 健康记录。DNS 预解析后经 `ServerRecord.createServer(host, port, WEB_SOCKET)` 分开传地址与端口；禁止用 JavaSteam 1.6.0 `createWebSocketServer(String)` 把 NAT64 `ff9b` 当端口。`last-websocket-cm-endpoint.txt` 保持 `[IPv6]:port` / `IPv4:port`，由 URI authority 解析。只对 Steam 授权文件主机做 DNS 择优、快速回退和受限重定向；禁止把文件链接、头、授权转发到工坊兼容访问或通用 depot 镜像。下载失败仅瞬时读取可重取授权；限长、解压与摘要校验后才发布。CM 断线不等于登录事务失败，上传批次开始后不重放。回归：`SteamCloudEndpointTest`、`SteamCloudHttpTest`、`CloudManagementTest`。
 
 ## 5. Steam 创意工坊、尖塔补给站与 NexusMods
 
@@ -94,6 +99,7 @@
   - 用 `/api/workshop/versions` 的 `MATCH` 候选支持询问；条目未启用多分支匹配（`enabled=false`）时回退提供 `public`/`public-beta` 默认分支选项并记录 `fallbackReason`（`enabled=true` 但无 `MATCH` 不回退）；用 `gameBranch` 请求 descriptor/CDN 授权，拒绝分支或 manifest 不符的响应，不回退未验证默认内容或 Steam。
   - **禁止**读 Steam refresh token 或先走 CM 分支解析；复用 `UgcWorkshopDownloader.downloadAuthorized` 与现有导入流程。新记录用实际分支和 `resolution_source=spire_supply_station`（`supply-station-default` 只留给旧记录）。仅 Steam 授权失败才提示开启站点（普通网络/权限失败不提示）；关于图标保留在开关左侧含说明/鸣谢/版权/外链；浏览/前置/更新元数据仍用 Steam，前置失败须显式确认才可只下当前项；凭证不写日志/metadata。回归：`SpireSupplyStationClientTest`、`SteamWorkshopDownloadQueueTest`。
 - **工坊性能与图片取消护栏**：
+  - 前置检查、入队和服务接手只合并同帧的界面刷新，不推迟取消、分支或冲突决策。浏览与详情只替换变化的主操作，重新绑定须核对列表代次、本地会话与安装记录；队列变化不重提交已安装列表。并发进度共用一次定时投递，只更新已挂载、可见且为同一次任务的控件；回收或切页后按最新任务恢复，旧停止按钮不得取消同 ID 的新任务。回归：`SteamWorkshopTransferServiceTest`、`SteamWorkshopManagementTest`、`SteamWorkshopBusyDownloadTest`。
   - 搜索列表用 `RecyclerView` 回收；图片 4–16 MiB 字节 LRU、最多 3 加载任务、同 URL/尺寸合并并按目标采样、离屏取消、回收阻迟到结果。安装索引/目录扫描仅后台刷新 generation 快照，前置与详情操作仍后台核查真实文件；`SteamWorkshopLibrary.recordInstall` 的内容 hash 不得放回索引锁内。
   - `WorkshopImageViewerActivity` 压缩响应先落 cache 临时文件再采样解码，分享走 FileProvider。
   - **OkHttp 5.3.2 取消红线**：图片取消必须用 `Call.cancel()` + 线程池 `shutdown()`，**禁止** `shutdownNow()` 中断 fast-fallback 建连等待。`SteamWorkshopDirectAccess` 用公开 `EventListener.canceled` + 每 Call 私有 tag 把取消传到当前内部请求（逐重定向 attach，成功返回后继续支持 body 取消；发布 child 后复查 parent cancellation，禁止在 listener factory 创建期间读尚未初始化的 Call tags）；取消/中断不触发原域名回退，建连 `InterruptedException` 恢复中断标记后转 `InterruptedIOException`。回归：`SteamWorkshopDirectAccessTest`、`WorkshopImageCancellationTest`（沿用 `AndroidLinuxTestShadow`）。

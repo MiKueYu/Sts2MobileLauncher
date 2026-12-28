@@ -2,7 +2,7 @@
 
 本文记录 Android 兼容包、`STS2Mobile.dll`、`port_compat.pck`、原版 payload 和普通用户 MOD 的加载顺序。各正式版和 beta target 见[版本矩阵](../architecture/project-structure.md#4-版本矩阵)；当前 stable 为 `v0.111.1`，当前 public-beta 为 `v0.115.0`，保留 `v0.114.0` 与共享 `v0.113.x`。
 
-默认内置官方 full family `v0.8.1`（revision 801）包含 12 个 target。`v0.115.0` 使用独立 DLL SHA、版本及 `original-v0.115.0` compile gate。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 保留独立记录，仍共享 `original-v0.111.0`、V1110 引用与 `STS2_TARGET_1110`；共享实现不保证跨版本联机。
+默认内置官方 full family `v0.8.2`（revision 802）包含 12 个 target，支持 CoreCLR 和 Mono。`v0.115.0` 使用独立 DLL SHA、版本及 `original-v0.115.0` compile gate。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 保留独立记录，仍共享 `original-v0.111.0`、V1110 引用与 `STS2_TARGET_1110`；共享实现不保证跨版本联机。
 
 ## 1. 术语
 
@@ -80,7 +80,7 @@ offline bootstrap:
 
    同一“旋转模式”列表还提供 `portrait`（“竖屏，需配合竖屏 MOD”），默认不启用；请自行安装并启用兼容的竖屏 UI MOD。Java 使用 `SCREEN_ORIENTATION_PORTRAIT`，并停止横屏重力强转；更新后的 full compat 同步 Godot portrait 方向与下述竖屏逻辑画布。启动器不内置、检测或自动启用竖屏 MOD；offline bootstrap 不包含显示布局补丁。
 
-   **禁用 OpenGL 着色器缓存**位于“设置 → 画面 → 画面细项”的“着色器兼容”下方。点击后可选择“关闭（默认）”“仅粒子”或“全部着色器”。使用 OpenGL ES 的 PowerVR 设备若在第二次启动或第二场战斗闪退，优先试“仅粒子”；若无效再试“全部着色器”，后者每次启动都需重新编译更多着色器，可能增加卡顿。完全退出游戏再启动生效，无需重装或清数据。
+   **禁用 OpenGL 着色器缓存**位于“设置 → 画面 → 画面细项”的“着色器兼容”下方。点击后可选择“关闭（默认）”“仅粒子”或“全部着色器”。新版自编引擎在 PowerVR 上自动跳过使用变换反馈的程序缓存，不关闭粒子，也不改动此偏好。旧引擎或参考模板若在第二次启动或第二场战斗闪退，优先试“仅粒子”；若无效再试“全部着色器”，后者每次启动都需重新编译更多着色器，可能增加卡顿。完全退出游戏再启动生效，无需重装或清数据。
 
    这是设备上的启动器偏好，不修改存档、预加载或着色器兼容设置。“仅粒子”只隔离 `shader_cache/ParticlesShaderGLES3`，不关闭粒子效果；“全部着色器”让 Godot 跳过本次 OpenGL ES 磁盘缓存。已有缓存目录仅暂存，切回关闭或启动 Vulkan 时恢复。先前手动放置的同名空文件不会被启动器删除。
 2. 设置页可在后台调用 `CompatPackManager.installBundledCompatPacks()`：
@@ -192,6 +192,8 @@ Steam Cloud 与 WebDAV 的非强制同步使用逐文件的共同基线：仅本
 
 黑底启动画面跟随 Android 语言，支持简体中文、繁体中文和英文。图形环境初始化后，提示会切换到游戏场景初始化；Godot 主循环启动后，画面自动关闭。下方显示本次运行时、所选渲染器和进入该画面后的用时。进度条按启动阶段推进，不代表资源加载百分比。
 
+开启日志时，实时日志从启动画面左下方逐行上移，在主文字背后向上淡出，警告和错误以不同颜色显示。背景只显示新收到的日志，长行在屏幕边缘截断，不影响保存的日志。没有新日志时背景静止，不代表游戏卡死。将日志等级设为关闭可保留纯黑背景。
+
 `GodotApp.getCommandLine()`：
 
 - 添加 renderer/display 参数。
@@ -202,11 +204,14 @@ Steam Cloud 与 WebDAV 的非强制同步使用逐文件的共同基线：仅本
   采集器复用 16 KiB 输出缓冲，普通日志每 250ms 刷新，E/F 错误日志立即刷新；停止、切换采集 generation 和 16 MiB 轮转前必须关闭并刷新旧 writer，保留当前文件加最多四个归档。正常 logcat 退出先等待管道尾部读完，旧 generation 不能向新会话写入迟到输出。
 - 固定追加 STS2 原生命令行 `--force-steam off`，让原版 `NGame.InitializePlatform()` 即使在 Harmony/MonoMod detour 失效的 ROM 上也走内置 Steam 跳过分支，避免继续尝试加载桌面 `steam_api64`。
 - 根据附加设置中的 `log_level`（默认 `info`，可选 `off` / `debug` / `very_debug`）追加 STS2 原生命令行 `-log <LogType> <LogLevel>`，覆盖 `Generic`、`Network`、`Actions`、`GameSync`、`VisualSync` 的运行日志等级；`off` 时不追加 STS2 `-log` 参数，Debug/Very Debug 会增加日志量并在下次启动生效。
+- 更新后的完整兼容包在完整性能面板中分别报告 `Render` 和 `Window`。前者跟随实际应用的渲染目标，包括画面比例换算、战斗降分辨率和恢复；未确定时显示 `unknown`。切换游戏内分辨率时即使窗口尺寸不变也会更新，可对照 `[Display] RenderTarget` 日志中的 `effective` 核对。
 - 当前 profile 的 `android_performance_overlay_mode=off/minimal/compact/full` 默认 `off`。启动前清理标记或把所选模式写入 `<files>/launcher/enable_debug_menu.flag`；`1` 仍表示 `full`（旧启动器）。新版 full compat 加载 `godot-debug-menu`：`minimal` 只读 Godot FPS 数字，`compact` 再绘制 FPS 曲线，两档都不启用 CPU/GPU 帧时间与硬件查询；`full` 保留原面板与 F3 切换。只检查标记存在的旧包仍显示完整，离线兜底包不含该面板。旧布尔配置 `true/false` 迁移为 `full/off`；新字段由 `AndroidSettingsMerge` 保留，并同步到 SharedPreferences。ADB 用 `--performance-overlay-mode off|minimal|compact|full`，旧布尔参数仍可用。
 - `android_volume_up_soft_keyboard` 默认关闭；启用后，`GodotApp` 只有在 Activity resumed、有焦点且 Godot render/input proxy 已初始化时才消费音量上键，并在 `ACTION_UP` 通过 `GodotKeyboardBridge` 调用 Godot 自带 `GodotIO.showKeyboard()`。桥接层从现有 View 树复用透明 `GodotEditText`，保留其文本、光标/选区、输入类型与长度限制；文本提交、中文组合、退格和回车继续由 Godot `GodotTextInputWrapper` 送入原生 input pipeline，而软键盘实际产生的 F1–F12 非文本 `KeyEvent` 由该代理直接交给同一个 `GodotInputHandler`。桥不可用时不消费音量键，也不创建无 Godot `InputConnection` 的替代 `EditText`。应用内快捷面板的软键盘入口复用同一路径。
 - `android_block_automatic_keyboard` 默认关闭；启用后只阻止 Godot 文本输入请求自动显示系统 / 内置键盘，仍可通过音量上键、快捷面板或键盘悬浮按钮显式打开。该设置保留在 `AndroidSettingsMerge` 白名单中，不能通过全局 IME 拦截实现。
-- 在**设置 → 操作**页底部的**键鼠与手柄**卡片中开启**外设操作（PC 模式）**（`android_input_mode=peripheral`）：下次启动起沿用原版键鼠、手柄操作，即使触摸也不再切换。不同于只改变三个选项的“原版操作”预设，该模式暂停全部触控辅助，不改已保存的各项偏好，也不拦截引擎的基础触摸输入。鼠标光标恢复、手柄扳机、Android Back、主菜单滚轮和方向焦点仍可用。启动器暂停悬浮键鼠、内置全键盘和自动弹出，音量上键或快捷面板仍可手动打开系统键盘。游戏内部分需要配套的新版 full compat（本地 matrix 构建），v0.8.1 和离线包不支持。关闭后重启恢复自动切换。
+- 在**设置 → 操作**页底部的**键鼠与手柄**卡片中开启**外设操作（PC 模式）**（`android_input_mode=peripheral`）：下次启动起沿用原版键鼠、手柄操作，即使触摸也不再切换。不同于只改变三个选项的“原版操作”预设，该模式暂停全部触控辅助，不改已保存的各项偏好，也不拦截引擎的基础触摸输入。鼠标光标恢复、手柄扳机、Android Back、主菜单滚轮和方向焦点仍可用。启动器暂停悬浮键鼠、内置全键盘和自动弹出，音量上键或快捷面板仍可手动打开系统键盘。游戏内部分需 `v0.8.2` 或更新的完整兼容包，旧版和离线包不支持。关闭后重启恢复自动切换。
+- 使用新版 full 兼容包时，Android 返回手势或返回键在游戏内一次只执行一次取消或暂停，连续两次返回仍可分别操作。自动模式和外设操作模式均适用；实体键盘 Esc 的按下、松开和自定义键位不变。
 - 默认模式（`android_input_mode=auto`）下，**full compat** 的 `MobileInputPolicyPatches` 按实际操作自动切换触屏与键鼠策略，不监听设备连接来切模式。真实实体键盘非重复按下、鼠标按键/滚轮或累计至少 4 个逻辑像素的净移动进入键鼠策略；过大的指针 warp 不计入切换，下一次手指按下恢复用户保存的触屏预览、奖励/商店二次确认与 tooltip 模式。实体键鼠使用原版 PC 语义，不改键位映射；实体 Escape 保留原版可重绑定的真实按下/松开，Android Back 才走 cancel/pause 兼容。内置全键盘、IME、音量/返回键及手柄不冒充实体键盘；浮动右键和引擎 `Device=-1` 触摸仿真仍属于触屏。
+  - 手柄按游戏绑定的选择键时，战斗出牌、奖励选牌与其他单卡选择沿用原版流程，不触发触摸抬牌或额外确认。若先点过一张奖励牌再用手柄选另一张，以手柄选中的牌为准。无需开启 PC 模式，手指点牌仍保留原有偏好。
   - 来源 ABI：`GodotInputSourceHost` singleton 的 `android_input_source(int)`，数值为 Unknown=0、Touch=1、HardwareMouse=2、HardwareKeyboard=3、Virtual=4。C# 先 Connect，再调用 `bindInputSource(long)` 并传入 **plugin 自己**的 `GetInstanceId()`；staged runnable 在实际 native 派发前于 Godot 主线程同步发送来源边界，C# 先 `Input.FlushBufferedEvents()` 排空旧来源，再安装新来源。不能用 UI 线程的瞬时全局布尔值标记后续输入。NGame Ready 后在 root 最后一个 sibling 挂 plain Node + 小型 GDScript `_input` 信号观察器，确保策略更新早于游戏后代 `_Input` 和 GUI；不依赖普通 Microsoft.NET.Sdk 缺少的自定义 Godot C# 虚回调胶水。
   - 游戏只有一个共享指针：手指/触摸仿真鼠标或实体鼠标一旦按下，就保持该手势策略，直至全部相关触点与按钮释放、GUI 完成当前释放事件后才提交待切换模式。另一指针来源的竞争流及其残余松开会被吞掉，不能接管原拖拽或造成第二次点击；键盘热键本身仍正常传递。切换时清理预览 pin、suppressed hover、pending 奖励/购买与 tooltip 计时并恢复 PC hover，不自动出牌、发奖或购买，也不取消原版已开始的 cardplay。暂停/失焦、观察器解绑及恢复时的 Unknown 来源重置走独立的手牌预览纯清理：按旧来源排空缓冲事件的同时让生命周期清理优先于待提交的模式切换，释放已跟踪 pin/suppressed 卡的 holder/hitbox 焦点并执行原版 hover-off，不按最后一次触摸留下的鼠标坐标重建 hover；真实输入模式切换和预览设置热关闭仍保留普通 hover 恢复。此修正避免预览记录已清除后单卡仍被旧坐标重新高亮；不修改卡牌材质、Vulkan 或根 viewport，也不能替代具体机型视觉问题的真机确认。暂停/失焦清理策略暂存，Java epoch 拒绝旧排队输入；恢复时自动重置来源，无需重跑 Ready。无 full compat 绑定时保留原输入调度，offline bootstrap 不包含本策略。
   - 模式切换、暂停/失焦与观察器解绑还会清空两指查看的触点及被吞次指，并失效已排队的查看回调；恢复后的首个手指不会和旧触点组成两指手势，新的两指查看仍可用。Android Back 在 `mobile` feature 缺失但系统名为 Android 时同样保留，实体 Escape 不会因此转换为 Android action。
@@ -216,6 +221,7 @@ Steam Cloud 与 WebDAV 的非强制同步使用逐文件的共同基线：仅本
   - Esc 与 F1–F12 始终显示，左上角不再提供 Fn 折叠入口；切换系统键盘或收起重开后仍显示完整功能键行。方向键使用 `↑ ↓ ← →` 标签，继续发送物理方向键事件，不提交箭头字符。
   - 切换器右侧的关闭按钮会收起当前键盘与切换条，清空 Shift/Ctrl/Alt/Win/CapsLock 状态，但记住上次选择的键盘类型。系统键盘模式下，系统 IME 收起后切换条也自动隐藏；IME 尚未显示时的初始隐藏通知不会取消打开请求，切回全键盘后迟到的 IME 隐藏通知也不会关闭全键盘。系统模式的返回键交给 Android 收起 IME。
   - Ctrl/Alt/Shift/Win 的持续锁定（`LOCKED`）使用更深背景，与未启用和只对下一键有效的锁存（`LATCHED`）区分；Caps Lock 开启时也使用深色。关闭键盘或离开游戏会清空这些状态。
+- 快捷面板、鼠标左右键和键盘的悬浮按钮可以拖离初始位置，越过原按钮边界时仍完整显示。快捷面板入口松手后会自动贴边，键鼠按钮保留所选位置；按钮外的空白区域仍可操作游戏。
 - “设置 → 操作 → 键盘悬浮按钮”（`android_floating_keyboard_enabled`，默认关闭）提供独立的游戏内键盘入口，不申请系统悬浮窗权限，也不要求开启内置全键盘。点击时复用音量键/快捷面板的就绪检查与键盘路径：启用全键盘时打开上次选择的类型，未启用时打开系统软键盘。按钮可拖动，按安全区域比例独立保存位置，拖动/取消不打开键盘，空白区域不阻挡游戏触摸；收起键盘后按钮保留，暂停时拆除，返回游戏后按当前设置重建。开关写入当前 profile 的 `settings.save`，full compat 保存游戏设置时通过 `AndroidSettingsMerge` 保留。
 - “设置 → 操作 → 鼠标左右键悬浮按钮”（`android_floating_mouse_enabled`，默认关闭）独立于快捷面板，只在游戏 Activity 内显示，不申请系统悬浮窗权限。56dp 圆形按钮可拖动并记忆相对位置，避开系统栏/刘海；闲置 1.5 秒后淡至 20% 不透明度，操作时恢复。样式参考 [SlayTheAmethystModded](https://github.com/ModinMobileSTS/SlayTheAmethystModded)，输入逻辑和图标独立实现。
   - 按钮依次切换 **左键 → 单次右键 → 锁定右键 → 左键**。单次右键在下一次游戏画面的手指按下/移动/释放结束后恢复左键；在使用前再次点按钮则锁定，不依赖系统双击时间阈值。锁定时高亮背景和锁标记，持续右键，直到再点一次解锁。拖动或取消按钮手势不切换模式。
@@ -271,6 +277,7 @@ STS2Mobile.ModEntry
 
 2. `PlatformPatches` 与 `SavePathPatches` 作为保命 patch 最先独立应用；前者跳过桌面 Steam 初始化，后者重定向当前 launch profile 的存档/设置路径。两组 patch 分别捕获异常，避免后续诊断或 UI patch 在特定 ROM 上失败时导致原版 `steam_api64` 路径重新执行。PC / Steam Cloud 带来的历史记录仍保留原始 `PlatformType.Steam` 元数据；早期本地化保护安装后，`RunHistoryPatches` 只把历史详情 `DisplayRun`、玩家切换 `SelectPlayer` 和玩家图标 `LoadRun` 中的身份查询替换为安全 wrapper：桌面 Steamworks 未初始化或原生库不可用时，本地 ID 回落到 Android/null-platform ID（多人未命中时沿用原版“选择第一个玩家”逻辑），名称回落到 null-platform 已缓存名称或稳定 ID 文本。该补丁不改写历史文件，也不改变 Steam transport、邀请或大厅协议。
 3. BaseLib/RitsuLib/ModelDb/UnlockState 兼容。
+   - 普通 MOD 的 DLL/PCK 文件名与清单只有大小写差异时，优先精确匹配，否则只尝试同目录唯一匹配，不改包内原件。遇同名歧义、符号链接或越界路径时请修正安装内容。`sts2.log` 中的 `[ModLoad]` 分开列出注册、文件和初始化结果。文件载入或入口返回成功不代表所有功能都可用，还需看 MOD 自己的报错。
    - `BaseLibCompatPatches` 只保留对 `BaseLib.Utils.Patching.AsyncMethodCall.Create` 的异步状态机 hook 屏蔽，不再拦截 `BaseLib.Patches.Saves.ExtendedSavePatches.Patch(Harmony)`。BaseLib 在自己的初始化阶段为卡牌、遗物、药水、奖励、玩家与整局存档注册 JSON 扩展字段，保留原有数据格式与恢复流程；注册不能延迟到首次序列化元数据缓存之后。依赖 `CardModifier` 的永久卡牌修改因此可以写入存档；已经丢失的字段不会自动重建，应从仍含记录的备份恢复。这不表示 BaseLib 异步 hooks 已恢复，也不表示所有 MOD 已完成 Android 验证。真实 BaseLib 的跨进程磁盘回归见[离线验证流程](../modding/offline-mod-validation.md#33-baselib-扩展存档原生回归)。legacy worktree 注入同步包含 `BaseLibCompatPatches.cs`，避免诊断包恢复旧屏蔽。
    - 关键时序不变式：MOD 如 YuWanCard/BaseLib 用 `ModelDb.GetEntry` 的 Harmony postfix 给自定义内容 ID 加命名空间前缀（如 `ENCOUNTER.YUWANCARD-KILLER_ELITE`），并按 type **永久缓存**第一次 `GetEntry` 结果。PC 上每个 MOD 的 `PatchAll` 在 `ModManager.Initialize`（`ExecuteVeryEarly`）期间运行，严格早于 `ModelDb.Init`（`ExecuteEssential`），因此 ID 计算时前缀 patch 早已就位。兼容层必须**在 MOD patch 全部应用前，绝不对任何 MOD 模型类型调用 `ModelDb.GetId`/`GetEntry`**，否则会污染前缀缓存并把模型注册到错误 key。
    - `ModelDbInitPatch` 把 `ModelDb.Init` 替换为干净的 two-phase，并分两层处理占位：
@@ -288,6 +295,26 @@ STS2Mobile.ModEntry
    `fullscreen_render_size` 不参与上述 owner 或 scene Window 的逻辑 ContentScale；游戏内修改设置后，compat 会在同一次 runtime apply 中立即切换根 renderer render target。顺序固定为先完成高层 `ContentScale*` setter，再调用 `RenderingServer.ViewportSetRenderDirectToScreen(rootRid, false)`、`ViewportSetSize(rootRid, target)` 和 `ViewportSetGlobalCanvasTransform(rootRid, scaledTransform)`。这只改变 RenderingServer 侧 RT 尺寸与 canvas 输出比例，scene `Window` 的 Size/ContentScale/输入逆变换保持原样，Android `Surface` 也不改变；不得调用 `SurfaceHolder.setFixedSize()` 或 `ViewportAttachToScreen()`。请求 `0x0` 时恢复当前 native attachment 的 RT 尺寸和高层 ContentScale 计算出的原始 global canvas transform。非零预设按当前 native attachment 比例采用 Expand 覆盖语义：以请求矩形为最低覆盖范围并保持 native 宽高比，例如 `2400x1080` 的超宽 attachment 选择 `1280x720` 后实际 target 为 `1600x720`。自定义目标长边上限为 `max(4096, native 长边)`，避免高分辨率设备恢复原生时被反向截断。根 Window `SizeChanged`、application resume 和一致性 repair 都会在逻辑 setter 之后重投这三个 RenderingServer 状态，防止窗口变化或高层 ContentScale 写入把动态目标复位。`global_scale` 始终独立作为 `ContentScaleFactor` 生效，`ui_font_scale_percent` 也独立；`user://ui_scale.cfg` 的原版 UI scale 在 FixedAspect/PortraitCompat 期间保留选择但不控制 Size，回到 Auto 横屏后自动恢复。显示设置还会读取 `android_screen_rotation_mode`：`auto` 映射 Godot `SensorLandscape`，`user_landscape` 由 Java `GodotApp` 的 `SCREEN_ORIENTATION_USER_LANDSCAPE` 托管，兼容层不再调用 Godot `ScreenSetOrientation()` 覆盖，`landscape` 映射普通横屏，`reverse_landscape` 映射 180° 横屏，`portrait` 映射 Godot `Portrait` 与 Java `SCREEN_ORIENTATION_PORTRAIT`；旧 `android_flip_screen_180` 只作为兼容 fallback 和同步字段保留。Java `GodotApp` manifest 默认 `sensorLandscape`，并在 `onCreate`、`onResume` 与 Godot 主循环开始后按同一字段调用 Android `setRequestedOrientation()`，避免 Activity 层固定横屏导致自动 180° 旋转或显式竖屏无效。
 
    自动分辨率有一个可选战斗缩放开关：`android_combat_render_scale_enabled`（默认关闭）与 `android_combat_render_scale_percent`（默认 `80`，范围 `50`–`100`），位于「设置 → 系统」。仅在开启且处于真实横屏战斗、同时 `fullscreen_render_size=0x0` 时，将内部渲染目标按所选比例等比缩放；退出战斗、离房或放弃本局后恢复原生分辨率。切换不改输入、动画、Surface 或分辨率偏好；关闭开关、竖屏或手选分辨率仍遵循上述规则。
+
+   「设置 → 画面 → 功耗优化」由配套完整兼容包在启动时读取 `android_power_saving_mode`。新配置和缺少该字段的旧配置默认开启，已保存的开关状态不变。同一开关控制 CPU 和图形功耗优化，关闭并重启游戏后两者都停用。开启时减少环境粒子、重复雾层和部分光点，部分环境粒子以较低频率模拟并插值显示；简化部分冲击波、色差和径向模糊。配套自编引擎还可在上传前减小部分房间、事件和特效贴图，画面可能变软。此开关不会启用战斗降分辨率、修改帧率上限、刷新率或改变动画速度。实际功耗须在同一设备、相同帧率和亮度下对照。
+
+   「功耗优化」按着色器实际内容识别不同游戏版本中共用的效果，不要求同时开启「着色器兼容」。冲击波、色差和径向模糊使用局部光效代替背景扭曲，灾厄保留渐暗与脉冲色，主菜单只在背景模糊生效时读屏。水面、流沙、油膜、篝火、形态、攻击粒子、异常卡牌、消耗和移除动画也有轻量版本。画面会有差异，尤其是折射、重影和噪声细节。未识别的内容不选用省电着色器；先古卡遮罩、卡面模糊和水晶球揭示规则不变。关闭「功耗优化」并重启后，按原有着色器兼容设置绘制。
+
+   在支持的版本中，静止的彩色文字、手牌高亮、地图路径和角色部件可减少重复计算；动态文字、出牌和攻击仍按原节奏更新。加载资源、解码音效和空闲音频输出也会减少重复工作。如果允许后台播放，不会因这个开关暂停音乐。依赖原版内容的优化在启用 MOD 时会自动跳过。
+
+   「功耗优化」还会根据效果用途降低粒子密度，减少瀑布水滴、流沙、烟雾、角色喷射、打击和卡牌火星等同时出现的数量。部分事件和场景里的漂浮光点改用简化轨迹；连续背景可降低模拟频率并插值，游戏帧率、角色动画速度和原有提示信号不变。等待完成信号、奖励数量和治疗量等不按装饰粒子处理。
+
+   对原版和 MOD 的 Spine 角色，「功耗优化」还会降低部分大图集的清晰度、减少附属装饰效果。配套 OpenGL ES 引擎按绘制顺序合并相邻且兼容的部件，跳过确认完全透明的附件；自定义着色器等不符合条件时仍按普通网格绘制。不会将角色的动画采样改成低帧率，也不改原始游戏文件。若某个角色出现贴图边缘串色或发光异常，可关闭该开关并重新启动游戏对照。
+
+   配套引擎会复用未变化的角色网格属性、索引和界面绘制数据，跳过部分透明边缘与普通卡面不必要的离屏合成。部分 2D 粒子在绘制时插值，不重复整理未变化的实例。双运行时版还可把合适的加权网格交给 GPU，保留最多三个主要骨骼影响，细节可能略有变化；动态变形、裁剪和特殊材质保留原路径。原版密林战斗会在画面稳定后合成前三层底图，条件允许时还会合入第四层的静态画面（共用同一缓冲，最多额外占用约 20 MiB），雾气仍会移动。暗港的部分水光和遮罩会简化，也适用于灵魂异鱼和乐加维林族母的部分背景。怪物、出牌、前景特效不烘焙进底图。
+
+   配套 OpenGL ES 引擎可以跳过大幅背景的透明外沿和中间空白，包括 Android 优化本体中的部分压缩图。它还会简化普通图片的绘制，跳过选角后已经完全透明的原版角色转场。房间的淡入淡出照常播放。原生分辨率下可直接复制画面到窗口；标准血条和变暗的普通卡面减少离屏绘制，仍保留血量变化、圆角与淡出效果。部分没有实际改色的界面图片直接按普通图片绘制。双运行时版跳过空角色插槽的重复绘制，并复用普通角色部件的绘制命令；换肤、变色、变形和可见范围仍随动画更新。脚本或 MOD 绘制监听继续使用常规重绘。停手思考时不会降低限帧或暂停动画。
+
+   开启「功耗优化」后，配套 OpenGL ES 引擎会跳过已消失的手牌高亮和完全透明的普通粒子，缩小可见光圈的绘制范围，普通选角头像减少一次离屏合成；高亮闪动、角色解锁效果仍按原节奏播放。Vulkan 可减少透明画布组的重复清屏。在识别出的无 MOD 场景中，地图笔迹不变时复用上次画面，隐藏的联机卡牌预览暂停绘制；显示后恢复实时更新。
+
+   「功耗优化」在部分无 MOD 场景中分开处理不同画层。OpenGL ES 下，暗港普通战斗的水面、雾和远景可按实际宽高的 75% 绘制，画面稳定时以约 24 Hz 更新；灯光、角色、手牌和文字仍按游戏帧率绘制。部分大面积沙云可按一半宽高绘制，边缘会变软。卡牌列表中静止的普通卡图和卡框可以复用，费用、说明、光圈和交互仍实时更新。单人战斗已经暂停时，地图或菜单下面的战场可能保持静止，关闭后恢复。以上都不会自动启用「降低战斗渲染分辨率」。
+
+   配套引擎根据网格复杂度和相邻绘制选择 Spine 蒙皮方式，缩小附件与部分粒子的透明角，跳过被不透明前景完全遮住的区域。部分小尺寸卡图改用缩略采样。符合条件的原生分辨率 OpenGL ES 画面直接绘入窗口；请求根视口纹理或截图后恢复普通离屏绘制。若首次截图时上一帧已交给系统，截图取当前二维画面，不保证对应上一帧交接瞬间。
 
    自编引擎只将可能需要字体处理的进树节点送给字体订阅，普通 `NodeAdded` 不变。富文本自动调整字号及自定义颜色、动画效果沿用原版更新逻辑。
 
@@ -323,6 +350,8 @@ STS2Mobile.ModEntry
    **普通 MOD**：本地 full 兼容包也接受中文路径。当前角色、牌组、遗物、药水、能力和球的声明资源按局保留；敌人视觉、遭遇和已生成背景只参与本房准备。两种模式的漏载学习均只接受通用本体白名单，旧快照中的 MOD 目录条目不再恢复。标准 Spine 使用离体姿势，帧动画使用当前动画的静态首帧；不会为预览实例化 MOD 场景。没有安全声明或时间不足时，资源仍由游戏按需加载。
 
    文字布局、卡牌显示与原生 Spine 可见性优化按补丁冲突分别退避。开启普通 MOD 时不复用出牌条件查询结果，不放宽手牌批处理、充能球和战斗特效对象池的限制。
+
+   更新后的自编 Android 引擎会复用短文本的字形排版结果和系统字体候选，不改变面板刷新间隔和交互。不同资源包复用了同一 UID 时，显式依赖指向另一个包且文件自身声明了该 UID 才优先使用该路径；按 UID 单独加载和正常的同路径替换不变。配套 full 包启动时只对明确来自外部包的输入免做 GLES 私扫，实际绘制仍按需加载。首次战斗可在原有预算内提前编译已安装的战斗回调，不提前运行 MOD 逻辑。
 
    已核对版本在抽牌、出牌和状态变化时减少手牌列表、参战成员和效果查询的临时分配。每次仍按当前顺序重新判断谁在场、哪些牌可见和能否出牌。MOD 包装监听器返回值时不会绕过包装，直接改写相关迭代器时则沿用原逻辑。
 
@@ -391,6 +420,8 @@ STS2Mobile.ModEntry
 
    主菜单和模型就绪后，用一至两个低优先级线程准备首回合、出牌、伤害、常用界面和上次漏掉的代码，包括真实调用的异步辅助方法。CoreCLR 启动/进程累计最多尝试 3072/5500 个不同方法，配套 Mono 为 5000/7000 个。选角和换幕每批最多补 500 个，优先当前牌组与遗物，进房先准备资源再补最多 200 个方法。已核对的 v0.111 及以上单人战斗中，新入手的牌还能优先补最多 32 个方法。不展开所有卡牌、怪物或 MOD，也不模拟出牌。
 
+   CoreCLR 还会在原有配额内准备已加载的 RandomForeseer 预测和 KikiMAIster 统计热点。只提前编译能匹配的方法，不提前执行预测、调用统计回调或修改第三方文件。更换使用不同文件名大小写的入口或额外资源包后，启动器会重新核对学习上下文。
+
    学习只记录启动结束后游戏线程实际发生的编译。CoreCLR 单独保留最多 1024 条，按生成的机器码大小排序（不是编译耗时）；同配置重启时，在上述基础配额之外最多增加 1024 个有效热点和 384 个相关异步辅助方法，避免挤掉首回合和房间预热。Mono 保留最多 2560 条，按编译耗时排序。切换运行时不混用学习结果。关闭学习仍会按内置优先级预热。
 
    开启底层优化与战斗代码预热后，有未完成的任务才给后台编译额外时间：启动进度画面预算 900 ms，确认全黑且输入被遮挡的单人首战 600 ms、后续战斗 120 ms。按绘制帧检查，可能跨过最后一帧；画面揭开或场景切换即停止等候。可操作期间不等后台任务，未覆盖的代码仍可能触发即时编译。
@@ -453,6 +484,12 @@ STS2Mobile.ModEntry
 失败时 `ModEntry` 会按 patch group 记录异常；部分 patch 失败可能导致后续游戏启动不完整，因此 `sts2.log`（应用内 logcat 采集）、ADB logcat 和 `godot.log` 是首要诊断来源。
 
 ### Android 音频路由与后台静音
+
+- **正常有声播放**：使用新版播放桥、Android 9 及以上、关闭「声音兼容模式」、匹配原版游戏且开启「功耗优化」时，保留原音乐和音效，只略过没有增益的固定低架均衡段。流式读取减少临时分配和复制，不替换 Vorbis 解码器，不降低采样率或音量。旧桥、未知音频库和 MOD 保留原路径。
+
+- **系统媒体音量为零**：Android 9 及以上，使用内置扬声器、开启「功耗优化」且关闭「声音兼容模式」时，支持的无 MOD 游戏可减少无声混音。仅当系统确认零档无声且未检测到录音、通话或外接输出时生效。不会暂停乐曲、改变游戏音量或系统音量；调高音量、改变路由或离开前台时恢复正常混音。需要在外放静音时录制内录音频的设备，如系统不报告采集状态，可关闭「功耗优化」后重启。
+
+- **前台功耗优化**：匹配的原版游戏未加载 MOD 时，普通无参数音效不再查询整套参数，固定的声音监听位置无需每帧重发。位置变化后恢复实时跟踪。音乐、环境声、带参数音效和音量仍按原游戏处理，不改变音频缓冲、采样率、输出设备或命令提交频率。关闭「功耗优化」并重启可对照。
 
 - **Bank 版本**：APK 中的 Android FMOD 核心/Studio/Godot 原生桥一起与 PC 版 2.03.06 对齐；打包从本机 FMOD Android 插件来源校验三件套 SHA 后替换旧 2.02 参考库。原版与 MOD bank 能否加载仍取决于实际文件/平台内容；不能仅凭格式头或成功打包断言 MOD 音频已在真机恢复。构建配置见 [构建说明](../build/building-and-packaging.md#4-同步大型-runtime)。
 - **耳机路由**：Java FMOD shim 同时支持当前 native 的 `getDevices(int)` / 设备名/类型和旧接口 `getAudioDevices(int)`，统一过滤 remote-submix。接收有线耳机广播和 Android 音频设备增删回调；输出变化同时发送设备枚举更新与 AAudio 重连通知，包含 USB、经典蓝牙和 BLE。输出仍由 Android 默认媒体路由选择，不强制扬声器或通话 SCO。

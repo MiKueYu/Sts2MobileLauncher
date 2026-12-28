@@ -4,6 +4,7 @@
     <string name="game_settings_header">附加設定</string>
     <string name="game_settings_hint">完全關閉並重新啟動遊戲後，這些設定才會生效。</string>
     <string name="launch_game">啟動遊戲</string>
+    <string name="launch_prepare_progress">正在準備遊戲檔案\u2002%1$d%%</string>
     <string name="native_loading_title">正在啟動 STS2</string>
     <string name="native_loading_starting">正在啟動執行環境…</string>
     <string name="native_loading_verifying">正在驗證啟動檔案…</string>
@@ -410,8 +411,8 @@
     <string name="lan_custom_player_id_help">預設關閉。可輸入數字、英文，也可輸入中文等其他文字。遊戲會把上面的內容自動對映成穩定的內部玩家 ID，適合重連或排查 ID 衝突時使用。</string>
     <string name="show_mobile_emoji_button_switch">顯示連線表情按鈕</string>
     <string name="show_mobile_emoji_button_help">控制手機版連線時是否顯示懸浮表情按鈕。想要介面更乾淨時可以關閉。</string>
-    <string name="max_multiplayer_enabled_switch">啟用自訂連線人數上限</string>
-    <string name="max_multiplayer_enabled_help">開啟後，遊戲內設定的連線人數上限才會生效。超過 4 人仍屬實驗功能：相容包已動態擴充寶箱遺物槽和休息點角色槽，但其他原版介面仍可能存在四人假設。關閉後恢復原版 4 人上限，並降低潛在 MOD 衝突。</string>
+    <string name="max_multiplayer_enabled_switch">自訂區域網路房間人數上限</string>
+    <string name="max_multiplayer_enabled_help">使用內建區域網路連線建立房間時，房主可在遊戲內設定 2–7 人上限（含房主）。原版協定無法讓第 8 人加入，超過 4 人仍屬實驗功能。每日挑戰或關閉此選項後建立的房間上限為 4 人。</string>
     <string name="quick_sl_enabled_switch">啟用快速 SL（重打按鈕）</string>
     <string name="quick_sl_enabled_help">開啟後，單人遊戲暫停選單中會新增一個"重打"按鈕，可以重新載入上一次自動存檔。關閉可避免潛在的 mod 衝突。</string>
     <string name="section_scale">縮放</string>
@@ -979,6 +980,8 @@
     <string name="fps_limit">影格率</string>
     <string name="fps_unlimited">不限制</string>
     <string name="font_scale">字型大小</string>
+    <string name="power_saving_mode_switch">功耗優化</string>
+    <string name="power_saving_mode_hint">減少 CPU 重複運算，簡化光效和粒子。部分背景和特效可能變模糊，遠景更新較慢，開啟選單時背景可能靜止。影格率上限不變，下次啟動遊戲時生效。</string>
     <string name="shader_compatibility_switch">著色器相容</string>
     <string name="shader_compatibility_hint">儘量使用更保守的行動版相容著色器。</string>
     <string name="gles_cache_disable_title">停用 OpenGL 著色器快取</string>
@@ -1301,6 +1304,7 @@
     <string name="zip_import_cancelled">已取消匯入。</string>
     <string name="save_zip_empty">ZIP 中沒有存檔檔案，原存檔未變更。</string>
     <string name="status_import_game_payload_cancelled">已取消匯入遊戲本體。</string>
+    <string name="error_game_payload_zip">無法解壓縮遊戲本體 ZIP，請檢查壓縮檔或重新打包。詳情：%1$s</string>
     <string name="status_busy_extract_bundled_payload">正在解壓內建遊戲…</string>
     <string name="status_busy_clear_game_payload">正在清除遊戲本體…</string>
     <string name="status_import_game_payload_done">遊戲本體已就緒：%1$s</string>
@@ -1498,7 +1502,7 @@
     <string name="steam_auth_notification_cancel">取消</string>
     <string name="steam_error_login_cancelled_or_interrupted">Steam 登入已取消，或在可恢復請求建立前中斷。請重新開始登入。</string>
     <string name="steam_error_timeout">Steam 回應超時。請檢查網路或加速器後重試。</string>
-    <string name="steam_error_connection_lost">Steam 未能在截止時間前重連已儲存的登入請求。請檢查網路或加速器後重試。</string>
+    <string name="steam_error_connection_lost">Steam 連線中斷。請檢查網路後重試目前操作。</string>
     <string name="steam_error_cm_unreachable">無法連線 Steam CM 伺服器。請檢查 DNS、網路或加速器設定後重試。</string>
     <string name="steam_error_invalid_password">Steam 拒絕了帳號名或密碼。請檢查 Steam 帳號名和密碼後重試。</string>
     <string name="steam_error_guard_code">Steam Guard 驗證碼被拒絕或已過期。請使用新的驗證碼重試。</string>

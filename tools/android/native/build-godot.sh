@@ -20,6 +20,17 @@ case ${STS2_NATIVE_MODE:-template} in
     template|godot|full) output="$root/out/godot" ;;
     *) echo 'STS2_NATIVE_MODE must be template, godot, full, coreclr or dual' >&2; exit 1 ;;
 esac
+patches+=(text-fallback.patch mod-pack-scope.patch canvas-primitive.patch material-remap.patch power-saving.patch
+          spine-atlas.patch spine-mesh.patch spine-stream-cache.patch card-direct.patch alpha-geometry.patch
+          particle-draw.patch canvas-static.patch canvas-replay.patch clear-transition.patch astc-bounds.patch canvas-coverage.patch
+          frame-work.patch canvas-idle.patch selection-clip.patch dock-mask.patch particle-lifetime.patch
+          particle-alpha.patch reduced-coverage.patch card-ripple.patch group-clear.patch)
+patches+=(powervr-cache.patch vulkan-descriptors.patch)
+patches+=(stock-layers.patch spine-contour.patch particle-contour.patch fx-buffer.patch
+          opaque-tiles.patch direct-window.patch adaptive-mips.patch)
+patches+=(opensl-idle.patch occlusion-budget.patch shader-variants-cpu.patch pck-read-batch.patch mp3-batch.patch
+          canvas-dispatch.patch tween-tail.patch gles-multitex-batch.patch power-shader-warmup.patch line-reuse.patch
+          cpu-particle-display.patch richtext-idle.patch spine-slot-state.patch gles-multitex-runs.patch canvas-z-buckets.patch)
 bash "$here/apply-series.sh" "${patches[@]/#/$here/}"
 archive="$root/godot-swappy.zip"
 if [[ ! -f $archive ]]; then

@@ -4,6 +4,7 @@
     <string name="game_settings_header">附加设置</string>
     <string name="game_settings_hint">这里的修改会在完全重启游戏后生效。</string>
     <string name="launch_game">启动游戏</string>
+    <string name="launch_prepare_progress">正在准备游戏文件\u2002%1$d%%</string>
     <string name="native_loading_title">正在启动 STS2</string>
     <string name="native_loading_starting">正在启动运行环境…</string>
     <string name="native_loading_verifying">正在校验启动文件…</string>
@@ -410,8 +411,8 @@
     <string name="lan_custom_player_id_help">默认关闭。可输入数字、英文，也可输入中文等其他文本。游戏会把上面的内容自动映射成稳定的内部玩家 ID，适合重连或排查 ID 冲突时使用。</string>
     <string name="show_mobile_emoji_button_switch">显示联机表情按钮</string>
     <string name="show_mobile_emoji_button_help">控制手机版联机时是否显示悬浮表情按钮。想要界面更干净时可以关闭。</string>
-    <string name="max_multiplayer_enabled_switch">启用自定义最大联机人数</string>
-    <string name="max_multiplayer_enabled_help">开启后，游戏内设置的最大联机人数才会生效。超过 4 人仍属实验功能：兼容包已动态扩展宝箱遗物槽和休息点角色槽，但其他原版界面仍可能存在四人假设。关闭后恢复原版 4 人上限，并降低潜在 MOD 冲突。</string>
+    <string name="max_multiplayer_enabled_switch">自定义局域网房间人数上限</string>
+    <string name="max_multiplayer_enabled_help">使用内置局域网联机新建房间时，房主可在游戏内设置 2–7 人上限（含房主）。原版协议无法让第 8 人加入，超过 4 人仍属实验功能。每日挑战或关闭此选项后新建的房间上限为 4 人。</string>
     <string name="quick_sl_enabled_switch">启用快速 SL（重打按钮）</string>
     <string name="quick_sl_enabled_help">开启后，单人游戏暂停菜单中会添加一个"重打"按钮，可以重新加载上一次自动存档。关闭可避免潜在的 mod 冲突。</string>
     <string name="section_scale">缩放</string>
@@ -979,6 +980,8 @@
     <string name="fps_limit">帧率</string>
     <string name="fps_unlimited">不限制</string>
     <string name="font_scale">字体大小</string>
+    <string name="power_saving_mode_switch">功耗优化</string>
+    <string name="power_saving_mode_hint">减少 CPU 重复计算，简化光效和粒子。部分背景和特效可能变模糊，远景更新较慢，打开菜单时背景可能静止。帧率上限不变，下次启动游戏生效。</string>
     <string name="shader_compatibility_switch">着色器兼容</string>
     <string name="shader_compatibility_hint">尽量使用更保守的移动端兼容着色器。</string>
     <string name="gles_cache_disable_title">禁用 OpenGL 着色器缓存</string>
@@ -1300,6 +1303,7 @@
     <string name="zip_import_cancelled">已取消导入。</string>
     <string name="save_zip_empty">ZIP 中没有存档文件，原存档未更改。</string>
     <string name="status_import_game_payload_cancelled">已取消导入游戏本体。</string>
+    <string name="error_game_payload_zip">无法解压游戏本体 ZIP，请检查压缩包或重新打包。详情：%1$s</string>
     <string name="status_busy_extract_bundled_payload">正在解压内置游戏…</string>
     <string name="status_busy_clear_game_payload">正在清除游戏本体…</string>
     <string name="status_import_game_payload_done">游戏本体已就绪：%1$s</string>
@@ -1499,7 +1503,7 @@ SteamID64：%2$s
     <string name="steam_auth_notification_cancel">取消</string>
     <string name="steam_error_login_cancelled_or_interrupted">Steam 登录已取消，或在可恢复请求创建前中断。请重新开始登录。</string>
     <string name="steam_error_timeout">Steam 响应超时。请检查网络或加速器后重试。</string>
-    <string name="steam_error_connection_lost">Steam 未能在截止时间前重连已保存的登录请求。请检查网络或加速器后重试。</string>
+    <string name="steam_error_connection_lost">Steam 连接中断。请检查网络后重试当前操作。</string>
     <string name="steam_error_cm_unreachable">无法连接 Steam CM 服务器。请检查 DNS、网络或加速器设置后重试。</string>
     <string name="steam_error_invalid_password">Steam 拒绝了账号名或密码。请检查 Steam 账号名和密码后重试。</string>
     <string name="steam_error_guard_code">Steam Guard 验证码被拒绝或已过期。请使用新的验证码重试。</string>

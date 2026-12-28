@@ -31,6 +31,8 @@
 - `android_block_automatic_keyboard`（默认关闭）只抑制 Godot 主动请求时的自动键盘显示，同时保留音量上键、快捷面板和键盘悬浮按钮的显式打开路径；不得在 `GodotKeyboardBridge` 或 `BuiltinKeyboardController.showKeyboard()` 中全局拦截，否则会破坏手动入口。
 - 回归：`BuiltinKeyboardStateTest`、`BuiltinKeyboardViewTest`、`BuiltinKeyboardSettingsTest`、`BuiltinKeyboardControllerTest`（含实际键帽像素亮度比较）。
 
+- **游戏悬浮入口共用约束**：快捷面板、鼠标、键盘入口的拖动、贴边、恢复和安全区重排统一走 `FloatingOverlayPosition.moveTo`。`SurfaceView` 所在窗口在布局后才收集透明区域；布局外只改 `setX/Y` 会留下旧位置的合成边界。坐标改变时请求更新透明区域，不改变游戏 Surface、扩大触摸拦截或让整屏常驻不透明。回归：`FloatingOverlayPositionTest`，真机横跨左右半屏和上下边缘检查拖动与松手显示。
+
 ### 2.2 键盘悬浮入口（`android_floating_keyboard_enabled`）
 
 - 默认关闭，须保留在 `AndroidSettingsMerge` 白名单；`FloatingKeyboardOverlayView` 仅游戏内显示 56dp 可拖动按钮，不申请系统悬浮窗权限、不接管游戏触摸，位置按安全区比例保存在独立 `floating_keyboard_overlay` 偏好。
@@ -52,6 +54,7 @@
   - `GamePage`：MD3 深色仪表盘（顶部 Steam chip、渐变 hero 启动卡/空状态卡、MOD/存档状态卡、4 列维护/高级工具，其中高级工具入口打开“启动配置”而非全局兼容包）。
   - `SettingsPage`：顶部“画面 / 操作 / 存档 / 系统”分段切换，下拉改为 BottomSheet 单选；首次/默认推荐图形设置为 OpenGL ES、`msaa=0`、`vsync=off`、`android_screen_rotation_mode=user_landscape`（`android_flip_screen_180` 仅兼容同步）；新建配置在支持高刷（> 60 Hz）的设备默认 `fps_limit=120`，否则 `60`。系统分区默认开启 `android_low_level_optimization_enabled` 及其四个细项（`gles`/`combat_code`/`vfx`/`learning`），并提供默认关闭的独立「降低战斗渲染分辨率」开关与比例选择（`android_combat_render_scale_enabled=false`、`android_combat_render_scale_percent=80`）、默认关闭的设备偏好「性能记录」（`sts2_extra_settings.android_performance_recording_enabled`，不写入存档）。
   - `ModsPage`：MOD 总开关、搜索框、横向滚动 Chip（Nexus 入口当前隐藏）、折叠卡片与本地备注显示名（只用于 UI）、自动依赖/版本/文件与平面 `mod_list` 顺序告警（可一键按 `ModManager.SortModList` 重写）、纯展示分组（仅存 `sts2_mod_profiles`，不移动真实文件、不参与加载顺序，旧 `.sts2_mod_group` 仅兼容读取）。
+  - **MOD 列表首帧**：扫描前不插加载行，首批分组和卡片仅在列表容器做一次入场，不给回收行加动画。页内重扫保留旧列表供浏览，不允许用旧快照编辑；同一清单也要刷新备注、开关和历史。回归：`ModsPageOrderingTest`。
   - **MOD 搜索快照性能护栏**：搜索快照包含归一化搜索文本、manifest mtime、展示分组与保存顺序 rank；**禁止**每次输入重算依赖告警、读文件时间或扫描分组目录；拖拽同步内存顺序/分组并失效旧扫描。
 - **设置 → 系统 → 存储空间管理**：`StorageActivity` 后台只读扫描 `files` 和 `cache`，跳过链接。按全局/隔离 MOD 安装归属与工坊索引分类，不按目录名猜来源，不触发事务恢复或索引迁移。空间图与列表同层同序，仅 `files` 条目能跳转文件管理预选。快捷清理严格限定可重建的工坊首页、旧分享/临时预览和单独勾选的归档日志，删除前复核路径、长度和修改时间，不递归删除缓存目录。回归：`StorageUsageTest`、`StorageCleanupTest`、`StorageTreemapTest`、`StorageActivityTest`、`FileBrowserSelectionTest`。
 - **文件浏览器与日志查看器（`FileBrowserActivity` / `LogViewerActivity` / `LogFileViewerActivity`）**：
@@ -61,6 +64,7 @@
   - **后台日志扫描**：先探测两处存储的全局和配置 live 日志，再无排序迭代遍历（不得缩小发现范围或跟随链接），首批立即发布，后续最多每 150ms 合并刷新 UI；未发现任何日志时居中显示加载动画，发现任意日志后切为顶栏下 4dp 横向不确定进度条（筛选暂时隐藏全部条目也不能退回居中加载态），完成/失败隐藏全部指示器。销毁取消扫描与未投递批次。
   - **扫描中操作**：按批次在后台更新最新 live 候选，不等待全树完成，不在主线程重查文件。手选跟随带存储根的路径，列表重排/扫描结束不得退出多选；显式全选跟随当前筛选的新增结果，手动勾选停止追加，分享/导出固定点击时的清单。回归：`LogViewerActivityTest`、`LogFileScannerTest`、`RuntimeLogFilesTest`、`FileBrowserSelectionTest`、`LogViewportCanvasTest`。
   - **性能分析器**：默认打开性能记录走 `FileBrowserActivity.openEntry` → 私有只读 `PerformanceAnalyzerActivity`，外部打开、普通 JSONL 和分享路径互不替代。后台按段统计，不把全部帧 JSON 留在内存；下钻仅重读所选批次。无有效间隔时墙钟耗时仅用于峰值/慢帧判定；`visible` 按批内状态区间筛选，不靠遮罩猜测。回归：`PerformanceReportTest`、`PerformanceTimelineTest`、`PerformanceAnalyzerActivityTest`、`FileBrowserSelectionTest`。
+  - **分析器整机功耗**：只用已有 `system` 采样，勿改录制协议。仅未接电且明确放电的读数参与本段电流单位与方向推断；支持正负放电、µA/mA 和 mV/µV，不能按品牌猜、逐点取绝对值或随异常值改单位。设备、帧详情和趋势共用本段判定；相邻有效读数间隔在 (0, 3 s] 内才做梯形积分和连线。能效只计同一时间窗内的帧返回，不套用整段 FPS 或可见帧筛选。回归 `PerformanceReportTest`、`PerformanceAnalyzerActivityTest` 覆盖旧记录、单位冲突、插拔、断档与趋势图留白。
 - **内置文本编辑器（`TextEditorActivity`）**：
   - 基于 Sora Editor 核心，按扩展名增量高亮，未知文本可手动切换语法；保持 4 MiB 上限、严格 UTF-8、原 BOM/换行符与 MOD 清单缓存失效。
   - 编辑缓冲区与撤销栈仅在配置变更时留内存，不塞 Bundle、不逐键复制全文；保存用独立快照写同目录临时文件完成后再替换，不清除写入期间新修改；外部编辑返回须重载，销毁释放搜索与编辑器。升级 Sora 时同步 `android/res/raw/sora_license.txt` 与 `THIRD_PARTY_LICENSES.md`。回归：`EditorSyntaxTest`、`TextEditorActivityTest`、`FileBrowserManifestTest`。
@@ -75,17 +79,20 @@
 
 - 首次向导未完成时重定向回 `GameSettingsActivity`。
 - **GLES Shader 缓存隔离**：`configureGameBeforeGodot()` 在引擎初始化前读取设备级偏好 `sts2_extra_settings.gles_shader_cache_disable_mode`（`off` 默认、`particles`、`all`）；`GlesShaderCache` 仅在选择 OpenGL ES 时隔离对应路径，已有目录 rename 到 `<files>/.sts2-gles-cache/`，关闭或切 Vulkan 先恢复，不能删除玩家手动放置的普通空文件。**禁止**在运行中清缓存或改不可变 payload 的 `override.cfg`。
+- **原生启动画面**：`StartupLogBackground` 仅在挂载期间接收 `Sts2LogcatCollector` 已通过会话和等级检查的实时行，禁止重读文件、另开 logcat 或逐行投递 UI 消息。背景缓存有界，绘制不占用采集锁，退出取消待刷新任务。回归：`StartupLogBackgroundTest`、`Sts2LogcatCollectorTest`。
 - **`getCommandLine()`**：
   - 拼接 renderer/log 参数并固定追加 `--force-steam off`；**禁止**把 `fullscreen_render_size` 转为 `--resolution`（由 full compat 动态 RT 协调器应用）。
   - `log_level`（`off`/`info` 默认/`debug`/`very_debug`）转为 STS2 `-log <LogType> <LogLevel>`（覆盖 Generic/Network/Actions/GameSync/VisualSync）；选择 `off` 时完全禁用 `godot.log` 与 `sts2.log` 且不追加 `-log`。
   - 有导入本体 PCK 时先传双参数 `--main-pack <abs_path>`，并在其后追加单个 `--main-pack=<同一绝对路径>` 供普通 MOD 的 `OS.GetCmdlineArgs()` 读取（Godot 4.5.1 会消费原双参数；不得用等号形式替代原双参数，不暴露 bootstrap PCK，不改写 `OS.GetExecutablePath()`）。无本体时使用 `assets/bootstrap.pck`。
-  - `android_performance_overlay_mode=off/minimal/compact/full`（默认 `off`，下次启动生效；两种轻量档不走 CPU/GPU 帧时间与硬件查询；旧值 `1` 读作 `full`；内置 `v0.8.1` 支持，旧 `v0.8.0` 显示完整，offline bootstrap 不含面板），启动时清理或写入 `<files>/launcher/enable_debug_menu.flag`。回归：`PerformanceOverlaySettingsTest`。overlay 源自 `godot-extended-libraries/godot-debug-menu`（MIT），位于 `port-mod/overlay/addons/debug_menu/`。
+  - `android_performance_overlay_mode=off/minimal/compact/full`（默认 `off`，下次启动生效；两种轻量档不走 CPU/GPU 帧时间与硬件查询；旧值 `1` 读作 `full`；自 `v0.8.1` 起支持，旧 `v0.8.0` 显示完整，offline bootstrap 不含面板），启动时清理或写入 `<files>/launcher/enable_debug_menu.flag`。回归：`PerformanceOverlaySettingsTest`。overlay 源自 `godot-extended-libraries/godot-debug-menu`（MIT），位于 `port-mod/overlay/addons/debug_menu/`。
 - **游戏分类、旋转与刷新率**：
   - Manifest 默认声明 `android:appCategory="game"` / `android:isGame="true"`、`GodotApp` 默认 `sensorLandscape`。
   - `android_screen_rotation_mode`：`user_landscape`（默认）、`auto`（`SCREEN_ORIENTATION_SENSOR_LANDSCAPE` + 重力计强转）、`landscape`、`reverse_landscape`、`portrait`（“竖屏，需配合竖屏 MOD”，Java 设 `SCREEN_ORIENTATION_PORTRAIT` 并停横屏重力强转，full compat 同步 `ScreenOrientation.Portrait` 与竖屏画布，不检测/下载/自动启用 MOD）。回归：`ScreenRotationSettingsTest`。
   - `GodotApp.onWindowFocusChanged()` 只更新 Java 焦点状态和刷新率请求，**禁止**直接调用 `GodotLib.focusin/focusout`。
   - `HighRefreshRateController` 由 `android_display_refresh_rate_mode=high/60hz/system` 三挡控制（旧 `android_high_refresh_rate_enabled` 迁移为 high/system 并移除旧字段；无兼容 60Hz 目标时撤销旧请求交回系统，不选 50/90/120Hz，不改 FPS/VSync）。Activity 级 generation + surface epoch 控制器仅在 resumed + focused + render View attached + `Surface.isValid()` 时 apply（100/500/1500ms 有限重试，暂停/失焦/销毁/Surface 销毁/切模式取消旧回调）；Android 12+ 使用 `CHANGE_FRAME_RATE_ALWAYS` 且同 Surface 未变模式只投票一次，精确 mode 设 `preferredDisplayModeId`、alternative-only 清 ID 仅设 `preferredRefreshRate` 并有界验证实际 mode/Hz，**禁止**使用 `SurfaceControl` 或改 Surface/viewport 尺寸。回归：`HighRefreshRateControllerTest`、`DisplayRefreshRateSettingsTest`。
 - **暴露给 C# 的静态桥**：`launchGameSettingsFromGame()`、`restartToSettingsFromGame()`、`showSoftKeyboardFromOverlay()`、`getGodotDataDir()`、`getSelectedGameDir()`、`getSelectedAccountRootDir()`、`getSelectedModsDir()`、`getSelectedLaunchContextJson()`、`getSelectedCompatPackDir()`、`getSelectedCompatOverlayPck()`。
+
+- `GodotMixerHost` 仅在 Android 9+、开启功耗优化且关闭声音兼容模式时注册，仅在 full compat 订阅且前台有焦点时于 Android 主线程读取媒体状态。必须确认媒体音量 0、零档增益为负无穷、内置扬声器且无外接/远程输出、录音及通话；空枚举、固定音量和查询异常放弃。音量加/静音键提前释放，不消耗按键，不抢悬浮键盘。`GodotMixerHostTest`、`GodotInputSourceHostTest`、`PowerSavingSettingsTest` 验证。
 
 ### 4.2 应用内快捷面板与开发者检查器
 
@@ -96,6 +103,8 @@
 
 ### 4.3 `settings.save` 协议与启动主路径
 
+- **功耗优化**：画面页唯一开关 `android_power_saving_mode` 同时控制 CPU 和绘制优化，性能分析页沿用同一名称。新建或缺键默认开，不覆盖已保存的 `false`；保留在 Android-only 合并集合，按游戏启动快照生效。不能随画质预设、底层优化、着色器兼容、刷新率或分辨率自动切换。回归 `PowerSavingSettingsTest`、`PerformanceAnalyzerActivityTest`、`AndroidSettingsMerge.Tests`。
+
 - **Android-only key 维护协议**：改动 `settings.save` 的 Android-only key 须同步 `ExtraSettingsRepository`、页面 UI、`AndroidSettingsMerge`、`AndroidSettingsBridge`（或 `GodotApp.getCommandLine()`）及对应 patches，并记入 `.agent/agent-docs/changelog/`。`log_level`、`android_performance_overlay_mode`、`android_display_refresh_rate_mode` 额外同步到 SharedPreferences 防游戏保存时丢失；旧布尔值只在读旧配置时迁移，不双写旧 key。`<files>/default/<account>` 多账号/自定义 platform player id 改动需同时核对 Java 与兼容 MOD。
 - **性能记录（`PerformanceRecorder` & `sts2_frame_trace`）**：设备级偏好 `sts2_extra_settings.android_performance_recording_enabled`（默认关，不写入存档）；渲染线程不做文件 IO、统计排序或等待写盘，暂停即断开采样；只在用户分享时为选中接收方授予临时只读 URI。回归：`PerformanceRecordingSettingsTest`、`FileBrowserSelectionTest`、`OptimizationSettingsTest`。
 - **`AndroidSettingsBridge` 缓存**：以不可变快照支持安全 `JsonElement` 生命周期，metadata 检查间隔 250ms；`InvalidateCache` 必须绕过间隔与相同 metadata，前台恢复/热设置失效入口不可删。
@@ -104,4 +113,5 @@
   2. 兼容包开关关闭时弹窗风险确认，确认后准备流程删除 staged `STS2Mobile.dll` 与 `<files>/port_compat.pck` 按无兼容层启动；选开启则写回 `android_compat_pack_enabled=true` 并取消本次启动。
   3. 兼容包开关开启时只读当前 profile 的 `compat_pack_id`/`compat_target_id`，缺失或工件不完整先等 bundled 安装再弹推荐 Sheet；版本不匹配弹窗提示。
   4. 后台执行 `GameLaunchPreparationManager.prepareForLaunch()`（事务恢复、工坊清理、别名、程序集准备）。
+     首页和向导共用 `LaunchProgress`。按准备阶段、所选运行时已发布字节和已处理游戏文件更新，不为进度额外读盘；只有前台就绪才填至 100%，波纹结束后才交接启动凭据。保留 MOD 忙碌取消，失败、取消或转场中退到后台不能触发启动。回归：`GamePageTest`、`CompatPackBundledDowngradeProtectionTest`、`ModInstallReadinessTest`、`CompatLaunchReadinessTest`。
   5. 以绑定配置和实际 MOD 根的一次性进程内凭据启动 `GodotApp`。直启、进程重建或凭据失效走私有 `GodotLaunchRetryActivity` 后台准备；**禁止**在 Activity 主线程跑全树维护。仅 `ModInstallStore.BusyException` 触发可取消自动重试；准备后若发现未恢复事务，引擎入口返回后台处理，不在主线程回放日志。`GodotApp` 同步创建引擎时必须持有当前 MOD 根的干净锁；UI 清单快照仅展示，不可代替最终检查/覆盖/卸载前的真实文件核对。
