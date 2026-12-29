@@ -93,7 +93,7 @@ v0.111.1 与 v0.111.0 复用现有 V1110 引用、`ReferenceFlavor=original-v0.1
 - 默认 build type：`release`，脚本执行 `assembleMonoRelease`
 - ABI：`arm64-v8a`
 - applicationId：`com.megacrit.sts2re`
-- versionName/versionCode：`v0.1.16` / `118`
+- versionName/versionCode：`v0.1.16-fix` / `119`
 
 发行 APK 压缩 DEX（`useLegacyPackaging = true`），开启 R8 和资源裁剪。双运行时的打包方式见[双运行时构建](#coreclr)。本地开发/验证未发布兼容包改动请使用 `COMPAT_PACK_BUILD_MODE=matrix tools/package/build_importer_apk.sh`。
 
@@ -199,6 +199,7 @@ c++ -std=c++17 -I"$STS2_NATIVE_ROOT/godot" tools/android/native/test-frame-pacer
 "$STS2_NATIVE_ROOT/test-pacer"
 cc -std=gnu17 -Wall -Wextra -Werror -pthread tools/android/native/test-frame-trace.c -o "$STS2_NATIVE_ROOT/test-trace" && "$STS2_NATIVE_ROOT/test-trace"
 c++ -std=c++17 -Wall -Wextra -Werror -pthread -I"$STS2_NATIVE_ROOT/godot" tools/android/native/test-deferred-release.cpp -o "$STS2_NATIVE_ROOT/test-release" && "$STS2_NATIVE_ROOT/test-release"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$STS2_NATIVE_ROOT/godot" -I"$STS2_NATIVE_ROOT/godot/thirdparty/vulkan/include" tools/android/native/test-vulkan-descriptors.cpp -o "$STS2_NATIVE_ROOT/test-vulkan-descriptors" && "$STS2_NATIVE_ROOT/test-vulkan-descriptors"
 c++ -std=c++17 -I"$STS2_NATIVE_ROOT/godot/drivers/gles3/storage" tools/android/native/test-particle-preprocess.cpp -o "$STS2_NATIVE_ROOT/test-particles" && "$STS2_NATIVE_ROOT/test-particles"
 c++ -std=c++17 -I"$STS2_NATIVE_ROOT/godot/platform/android" tools/android/native/test-power-saving.cpp -o "$STS2_NATIVE_ROOT/test-power-saving" && "$STS2_NATIVE_ROOT/test-power-saving"
 c++ -std=c++17 -O2 -pthread -I"$STS2_NATIVE_ROOT/godot/platform/android" tools/android/native/test-spine-atlas.cpp -o "$STS2_NATIVE_ROOT/test-spine-atlas" && "$STS2_NATIVE_ROOT/test-spine-atlas"
@@ -355,7 +356,9 @@ tools/android/gradle-with-s2-env.sh testMonoReleaseUnitTest \
 
 Godot 4.5.1 的 `GodotInputHandler.handleMouseEvent` 会先调用 `InputEventRunnable.obtain()`，随后才过滤不转发的 `ACTION_BUTTON_PRESS` / `ACTION_BUTTON_RELEASE`。实体鼠标一次点击通常包含 DOWN、BUTTON_PRESS、BUTTON_RELEASE、UP；两个未处理事件会占用 1,200 个 pooled runnable 中的槽位而不归还，长时间使用后会出现 `Input event pool is at capacity`，触摸、鼠标和键盘输入都会停止。
 
-`sync-runtime-from-references.sh` 对 debug/release **staged** Godot template AAR 运行 `tools/android/patch-godot-input-pool.py`。修补器保留原始处理器作为内部 base，包装类只在 `obtain()` 前过滤未处理 action；JDK 21 自带 ASM 为原 `InputEventRunnable` 的 key/mouse/touch setter 捕获来源与生命周期 epoch，并包装原 `run`。支持的事件仍走原 setter、JNI 分发与 finally/recycle，不替换 Godot 输入翻译，也不修改参考 runtime。缺少预期 class、未知 setter/run 结构、部分转换或补丁完整性不符时 fail closed；完整补丁字节级幂等。
+`sync-runtime-from-references.sh` 对 debug/release **staged** Godot template AAR 运行 `tools/android/patch-godot-input-pool.py`。修补器保留原始处理器作为内部 base，包装类在 `obtain()` 前过滤未处理鼠标 action；JDK 21 自带 ASM 为原 `InputEventRunnable` 的 key/mouse/touch setter 捕获来源与生命周期 epoch，并包装原 `run`。支持的事件仍走原 setter、JNI 分发与 finally/recycle，不替换 Godot 输入翻译，也不修改参考 runtime。缺少预期 class、未知 setter/run 结构、部分转换或补丁完整性不符时 fail closed；完整补丁字节级幂等。
+
+手柄共用 Godot 的设备编号、轴变化检测、事件池和 JNI。启动器 `v0.1.16-fix` 按 [Android 扳机轴和按键约定](https://developer.android.com/games/sdk/game-controller/controller-input#disambiguate-trigger-buttons) 将 LT / RT 对应到输入槽 4 / 5；同侧同时报告模拟轴和按键时仅使用模拟轴。松开值为半程的映射由完整兼容包 `v0.8.4` 处理，`v0.8.3` 仅修复 RitsuLib 卡顿。
 
 `GodotInputSourceHost` 只有在 full compat Connect 来源信号并调用 `bindInputSource(long singletonObjectId)` 后才启用有序路由。绑定后 key/mouse/touch runnable 在 Godot render/main 队列执行，来源边界在 native 输入前同步通知 C#，使其先 flush 旧来源再更新策略；被转入 render 队列的同一个 runnable 不能提前归还池。pause/focus loss 更换 epoch，旧排队事件丢弃但仍走原回收；resume/focus regain 自动投递 Unknown 重置，无需再次 Ready。sensor/joy 不额外改路由，未绑定时保留原调度。`tools/android/input-shim/` 保存包装类、来源桥与 ASM 转换器源码；`FloatingMouseInputController` 的合成右键使用显式 Touch 入口，不能伪装成实体鼠标。运行协议与交互范围见[兼容包加载流程](../runtime/compat-pack-loading-flow.md)。
 
@@ -462,10 +465,10 @@ REFERENCE_FLAVOR=original tools/android/build-port-mod.sh
 <a id="bionic-steam"></a>
 ### 5.1 原版 Steam 联机与同版本覆盖测试
 
-签名包 `v0.8.2` 用同一个 `sts2-android-compat` 完整包支持本地和 Steam 联机。要在已安装内置 `0.8.2` 的设备上测试未发布的兼容层改动，使用相同的版本号；默认开发版 `0.8.2-dev.1` 会被防降级规则拦截：
+从 `v0.8.2` 起，同一个 `sts2-android-compat` 完整包支持本地和 Steam 联机。要在已安装内置 `0.8.4` 的设备上测试未发布的兼容层改动，使用相同的版本号；默认开发版 `0.8.2-dev.1` 会被防降级规则拦截：
 
 ```bash
-COMPAT_PACK_BUILD_MODE=matrix COMPAT_MATRIX_VERSION=0.8.2 \
+COMPAT_PACK_BUILD_MODE=matrix COMPAT_MATRIX_VERSION=0.8.4 \
 tools/package/build_importer_apk.sh
 ```
 
@@ -496,7 +499,7 @@ android/assets/compat_packs/sts2-android-compat.zip
 android/assets/compat_packs/sts2-android-offline-bootstrap.zip
 ```
 
-默认 `COMPAT_PACK_BUILD_MODE=release`。`sts2-android-compat.zip` 是从 [官方 Release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.2) 验签后原样内置的 schema 2 full family，当前固定 `v0.8.2`（revision 802，12 个 target，支持 CoreCLR 和 Mono）。`matrix` 本地模式生成相同结构的开发包：
+默认 `COMPAT_PACK_BUILD_MODE=release`。启动器 `v0.1.16-fix` 从 [官方 Release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.4) 验签后原样内置 `sts2-android-compat.zip`，固定为 `v0.8.4`（schema 2 full family，revision 804，12 个 target，支持 CoreCLR 和 Mono）。启动器 v0.1.16 内置 v0.8.2，可在“版本 → 兼容包 → 在线更新”安装新版兼容包；完整的手柄修复还需要更新 APK。`matrix` 本地模式生成相同结构的开发包：
 
 ```text
 android/assets/compat_packs/sts2-android-compat.zip
@@ -618,7 +621,7 @@ python3 port-mod/tools/test-compat-release-signing.py
 
 ```bash
 port-mod/tools/publish-compat-release.sh \
-  --tag v0.8.2 --version 0.8.2 --revision 802 \
+  --tag v0.8.4 --version 0.8.4 --revision 804 \
   --min-launcher-version-code 115 --min-launcher-version-name v0.1.13 \
   --notes-file /path/to/release-notes.md
 ```

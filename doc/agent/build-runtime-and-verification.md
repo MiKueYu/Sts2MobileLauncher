@@ -11,7 +11,7 @@
 - DEX 打包：`useLegacyPackaging = true`（APK 内压缩）。release 开启 R8 与资源裁剪，`android/runtime.pro` 保留 Godot、FMOD、托管桥、TLS、归档和 JavaSteam 反射入口；改动需检查签名验证、运行时切换、Steam 登录/云、MOD 和 JNI 回调。
 - Steam 子模块：`android/steam-protocol`、`android/steam-content`（JavaSteam `1.6.0`、OkHttp `5.3.2`、protobuf `4.31.1`、AndroidX Security Crypto、Android Prefab zstd、XZ）
 - flavor `mono` / 默认 build type `release`（`assembleMonoRelease`）/ ABI `arm64-v8a`
-- `applicationId`：`com.megacrit.sts2re` / `versionName`：`v0.1.16` / `versionCode`：`118`
+- `applicationId`：`com.megacrit.sts2re` / `versionName`：`v0.1.16-fix` / `versionCode`：`119`
 - **注意**：`release` build type 当前保留 `debuggable true`（便于 `run-as` 验证）；容器系统自带 Java 可能只是 JRE，务必走 `tools/android/gradle-with-s2-env.sh <task>`（或先 `source tools/android/env-from-s2.sh`）。实际打包推荐走 `tools/package/*.sh`，不要裸跑 Gradle。
 - **外部参考仓库**：用 `tools/deps/prepare-external-projects.sh` 按 `tools/deps/external-github-projects.json` 准备可公开 clone 的仓库（`SlayTheAmethystModded`、`WorkshopAndroidDownloader`、`StS2-Launcher_Mod_Manager` 等），不下载商业/私有输入。
 
@@ -32,6 +32,7 @@
    - [16 KiB 构建](../build/building-and-packaging.md#fmod-16k) 仅替换固定 SHA 的 release 桥，不接受本地任意摘要。只有原版桥及其已知 strip 结果可例外且必须提示；打包前后桥须对应。两种 APK 复制前用 `tools/android/native/verify-libs.py` 检查 ARM64 LOAD/RELRO、JNI 与桥入口、动态依赖和 ZIP 对齐。禁止独立 `libzstd.so` 或残留 NEEDED。严格验收不传 `--allow-upstream-bridge`，另测两种页大小的启动、音频与 Steam 本体/创意工坊 VZstd。
    - `build-fmod.sh` 新版 16 KiB 播放桥在固定提交上应用 `fmod-audible.patch`，只将原版 Bank 字节直接交给 FMOD 缓冲，短读/失败清游标，每个请求只完成一次。`dual` 优先已准备的 `local-inputs/fmod-16k/playback/arm64`；显式配置优先，不替换旧输入。用同版 Linux FMOD Core 和公共头编译 `test-fmod-audible.cpp`，验证相邻、跳转、EOF、非零增益和零增益逐样本一致；保留旧桥回归及严格 APK 校验。
 2. **Godot 输入池修补（默认启用）**：对 staged debug/release Godot 4.5.1 AAR 运行 `tools/android/patch-godot-input-pool.py`，包装 `GodotInputHandler` 在分配 `InputEventRunnable` 前过滤 `ACTION_BUTTON_PRESS/RELEASE` 及未处理 mouse action（不修改参考 AAR）。回归：`tools/android/test-godot-input-pool.sh`。
+   - 手柄沿用 Godot 分配的设备 ID 和原始轴事件池。按设备实际的非帽轴列表识别 LT/RT，优先 `LTRIGGER/RTRIGGER`，其次 `BRAKE/GAS`，同侧无轴才转换 L2/R2。不能把按钮 15 一律当 LT（与 Share 共用），不能用右摇杆猜测。仅开放已核对的两个设备表和虚调用轴入口给同包包装类，未知 ABI 拒绝。回归：`GodotInputSourceHostTest` 与兼容层 `FramePreparation.Tests -- --triggers-only`。
 3. **MonoMod 原生布局修补（默认启用）**：调用 `tools/android/patch-monomod-corlib.py`，只更换已锁定 SHA 的 `MonoMod.Utils.dll` 中 `SetMonoCorlibInternal` 方法体（保留 runtime/null gate 与 `ReflectionHelper.AssemblyCache` 语义，删旧私有字段探查与错位 `+0x7b` 写入——ARM64 Mono 9 的 `+0x7b` 是 `ignores_access_checks_assembly_names` 而非 `corlib_internal`）。构建核对 debug/release 原生库 SHA（只接受锁定原库或下述内存总量实验副本，未知组合 fail closed），参考输入不可变，程序集 identity/MVID 不变，诊断以 SHA 为准。回归：`tools/android/test-monomod-corlib.py`、`tools/android/tests/MonoModCorlib.Tests`、`CompatLaunchReadinessTest`。
 4. **实验性 Mono 内存总量修补（默认 `0` 关闭）**：由 `MONO_MEMORY_STATS_FIX` / `runtime.mono_memory_stats_fix` 控制；显式置 `1` 时 `tools/android/patch-mono-memory-stats.py` 只接受锁定 SHA 的 Ekyso ARM64 9.0.7.0 原库及其修复副本，把 `0x1f2444` 从 `_SC_AVPHYS_PAGES` 改为 `_SC_PHYS_PAGES`（只改 `android/libs/{debug,release}/arm64-v8a/` staged 副本，不改参考输入，支持 `--restore`；ELF build ID 不变，以 SHA 为准）。交付实验包同时保留同签名回滚 APK。回归：`python3 tools/android/test-mono-memory-stats.py /path/to/original/libmonosgen-2.0.so`。
 5. **可选源码构建 Godot/Mono（`STS2_NATIVE_MODE=template|godot|full`，默认 `template`）与 `PatchGodotSwap.java`**：
@@ -72,7 +73,7 @@
    - `noise-jobs.patch` 只在支持线程的 Android 游戏模板上异步生成原生 FastNoiseLite 纹理。不可后台读取共享可变资源，不能在析构或消息队列中等待未完成任务。主线程保留 RID、合并变更、丢弃过期结果；脚本和私有加载队列不能误走该分支。检查首次加载、重入修改、离树释放和关闭。
    - `tree-trace.patch` 只细分性能记录，不逐节点发 ATrace。单节点计时不跨子树递归，复用原生独占栈；`sts2_trace_tree_v1` 缺失时保留外层。按 ObjectID 仅为新最慢样本取详情，不持有节点、不读动态名称。跑 `test-frame-trace.c`，真机核对深树、Ready 内同步挂载、重入和退树、关闭记录；[字段口径](../build/adb-automation-debugging.md#performance-recording)。
 
-   - `vulkan-descriptors.patch` 仅在碎片化或池容量不足时换同类池，最多再建一个；真实内存不足和设备丢失直接返回。不可变采样器计容量但不写入。故障注入覆盖有活跃集合时换池、首次分配失败回收、新池创建失败、普通池释放和线性池重置；检查缺失集合不提交绘制。真机用 Mali 连续跨战斗，分开记录 `-12` 与退出栈。
+   - `vulkan-descriptors.patch` 仅在碎片化或池容量不足时隔离失败池并换同类池，最多再建一个；真实内存不足和设备丢失直接返回。普通池成功释放集合后可重试，释放失败则只回收至最后一个持有者退出；线性池仅在重置成功后清零并恢复。跑 `test-vulkan-descriptors.cpp`，另查新池创建失败、首次分配失败回收、不可变采样器计容量但不写入、缺失集合不提交绘制。真机用 Mali 连续跨战斗，分开记录 `-12` 与退出栈。
    - `deferred-release.patch` 不改变 GodotSharp 回调表。只接收 Mono 终结线程转交的有所有权的 Variant，或最后一个非脚本包装器解除对应弱绑定后的原生引用；不得暂存失效指针、GCHandle 或推迟脚本解绑。队满同步退回，析构不得持队列锁，关闭入队后在清理绑定前排空。跑 `test-deferred-release.cpp` 和 `AndroidRuntimeEnvironmentTest`；真机对照看[GC 实验](../build/adb-automation-debugging.md#gc-trials)，覆盖切后台、跨房、退出和 MOD 重入。
 
    - `gc-schedule.patch` 仅在无显式堆预算的并发并行 SGen 上复用成功的分配型小回收。保留最低增长额度、强制、溢出与退化分支；仅在恢复世界后发事件。跑 `test-gc-schedule.c`、`test-frame-trace.c`、`PerformanceRecordingSettingsTest`。启动试验不覆盖已有 `MONO_GC_PARAMS`；不能用 `GetTotalAllocatedBytes(true)` 或逐帧 `GetTotalMemory` 做采样。
@@ -164,7 +165,7 @@ adb shell run-as com.megacrit.sts2re cat files/launcher/selected_instance.json
 ### 重点 Smoke Test（11 项）
 
 1. **首次入口**：首次打开进入欢迎向导/附加设置，而非直接进游戏。
-2. **内置包与 OTA 防降级**：断网新装“版本”页显示内置官方 full family `v0.8.2` 的 12 个 target（含 v0.115.0），核对 `installed_source.kind=bundled_asset` 与 ZIP SHA；联网同 SHA 显示已安装；显式安装更新后核对 `github_release`/tag/ZIP SHA，冷启动与默认“安装内置”不降级。
+2. **内置包与 OTA 防降级**：断网新装 v0.1.16-fix，“版本”页显示内置官方 full family `v0.8.4` 的 12 个 target（含 v0.115.0），核对 `installed_source.kind=bundled_asset` 与 ZIP SHA；联网同 SHA 显示已安装。另用 v0.1.16 从内置 v0.8.2 或已更新的 v0.8.3 在线升级到 v0.8.4，核对 `github_release`/tag/ZIP SHA，冷启动与默认“安装内置”不降级。
 3. **Payload 导入与多配置**：本地 PC zip 或 Steam 下载后 `files/payloads/<id>/game/.payload_manifest.json`（Steam 含 `source.kind=steam_depot`）与 `SlayTheSpire2.pck` 存在并创建 `instance.json`；切换版本不复制回 `files/game/`。
 4. **兼容包推荐与在线切换**：新建配置按版本填推荐包，无全局选中包；删 payload 或 compat 后配置保留并标缺失；缺包 Sheet 优先 full 再 offline；移除本地 full 包后，手动绑定 offline 的配置在风险弹窗可见在线匹配，点“下载、切换并启动”后才改写该 profile，核对两份 selected JSON 与 staging 文件。
 5. **启动与日志采集**：`files/instances/<profile_id>/logs/android-launch.log` 可见 selected compat pack 与 `Loading imported game PCK`；全局 `files/logs/sts2.log` 含应用内采集 logcat（`Sts2Re`/`GODOT`/`[STS2Mobile]`）。

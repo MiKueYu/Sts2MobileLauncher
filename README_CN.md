@@ -86,9 +86,15 @@ Steam Cloud 与 WebDAV 会分别同步普通存档（`profile1–3/saves`）和 
 
 游戏内快捷面板、鼠标左右键和键盘的悬浮按钮拖离原位后仍会完整显示。松手时快捷面板入口自动贴边，键鼠按钮记住放下的位置。
 
+在**设置 → 操作 → 使用内置全键盘**中开启后，可以一指按住 Ctrl、Alt、Shift 或 Win，另一指点按目标键。单点修饰键只对下一键生效；长按到键帽变深色即可松手，连续使用。例如锁定 Alt 后依次点 `1` 到 `5`，就能向游戏或 MOD 发送 `Alt+1` 到 `Alt+5`。再点一次 Alt 解锁。切换键盘、收起面板或离开游戏也会解除锁定。
+
 使用 full 兼容包时，主菜单的选项超出屏幕就能在按钮上单指上下滑动，轻点仍是选择。无需安装 MOD；如果 RitsuLib 等 MOD 已提供滚动菜单，则沿用它的布局和滚动效果。
 
 使用新版完整兼容包时，默认自动模式下可按游戏原有的手柄键位出牌、选择卡牌奖励，无需再点屏幕确认。手指点牌仍按已保存的预览和二次确认设置操作。
+
+启动器 `v0.1.16-fix` 配合完整兼容包 `v0.8.4`，修复部分手柄的 LT / RT（L2 / R2）松开后仍被当作按住的问题，也支持只上报按键的手柄。自动模式和外设操作模式都沿用游戏键位，默认松开 LT 查看抽牌堆，松开 RT 查看弃牌堆。
+
+如果只想解决 RitsuLib 0.6.27 抽牌、出牌卡顿，`v0.1.16` 用户也可以在「版本 → 兼容包 → 在线更新」安装 [v0.8.3](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.3) 或更新版本，保持「设置 → 系统 → 使用底层优化」开启并重启游戏，无需降级 MOD。
 
 游戏内一次 Android 返回手势或按键只会取消或暂停一次，连续两次返回仍分别生效。实体键盘 Esc 的按下、松开和自定义键位不变。
 
@@ -187,7 +193,7 @@ tools/android/sync-runtime-from-references.sh
 ```bash
 tools/android/stage-bundled-compat-artifacts.sh
 ```
-启动器 `v0.1.16` 默认验签并原样内置[官方兼容包 v0.8.2](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.2)（revision 802，支持 CoreCLR 和 Mono），另行构建最低优先级的通用离线兜底包。离线包的 wildcard 只代表允许尽力尝试，不是任意未来版本的兼容保证；probe v2 只接管已理解的运行时 API 形状，在真实 ModelDb 初始化成功后才标记通过，并避免已知失败的相同 pack/version/payload SHA 组合再次自动选中。可单独运行 `offline-bootstrap/tools/test-offline-contract.sh`，验证合成 API 变更和本机已配置的所有原版引用。
+启动器 `v0.1.16-fix` 默认验签并原样内置[官方兼容包 v0.8.4](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.4)（revision 804，支持 CoreCLR 和 Mono），另行构建最低优先级的通用离线兜底包。离线包的 wildcard 只代表允许尽力尝试，不是任意未来版本的兼容保证；probe v2 只接管已理解的运行时 API 形状，在真实 ModelDb 初始化成功后才标记通过，并避免已知失败的相同 pack/version/payload SHA 组合再次自动选中。可单独运行 `offline-bootstrap/tools/test-offline-contract.sh`，验证合成 API 变更和本机已配置的所有原版引用。
 
 完整包保留全部 12 个兼容目标，包括正式版 **v0.111.1** 和 Steam `public-beta` **v0.115.0**（build `27301894`）。测试未发布的兼容层改动时才使用 `COMPAT_PACK_BUILD_MODE=matrix`，详见[构建与发布流程](doc/build/building-and-packaging.md#6-构建内置兼容包)。
 
@@ -219,7 +225,7 @@ alternative refresh rate，则清空精确 mode ID 并只请求目标刷新率�
 
 “附加设置 → 系统 → 预加载详细管理”新增默认关闭的实验性“原生渲染副本预热”，需使用更新后的完整兼容包。它从静态 VFX 场景和当前战斗提取纯原生绘制替身，原版源节点不进树、不执行 `_Ready()`，但离树实例化仍可能执行构造器。新路径只依赖预加载总开关；旧预热选项保留，可手动全部关闭以单独比较。它不预热音频或托管代码 JIT，不承诺覆盖全部 shader 或消除卡顿。详见[预热边界和诊断](doc/runtime/compat-pack-loading-flow.md)。
 
-使用 Vulkan 时，新版自编引擎遇到描述符池碎片化（`-12`）或池容量不足会自动换池，不用手动切换渲染器。设备显存不足、设备丢失等错误不会重试。
+使用 Vulkan 时，新版自编引擎遇到描述符池碎片化（`-12`）或池容量不足会自动换池，不用手动切换渲染器。普通池成功释放描述符集合后才会重试，线性池则要等到整池重置成功（[感谢 @bigxinyuan222](https://github.com/ModinMobileSTS/Sts2MobileLauncher/pull/188)）。设备显存不足、设备丢失等错误不会重试。
 
 全屏渲染分辨率会由 full compat 在游戏启动时应用，也可以在游戏内 Android
 设置页即时切换。根 Window 始终保留 Godot `CanvasItems` 逻辑缩放，只改变

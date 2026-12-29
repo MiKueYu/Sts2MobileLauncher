@@ -2,7 +2,7 @@
 
 本文记录 Android 兼容包、`STS2Mobile.dll`、`port_compat.pck`、原版 payload 和普通用户 MOD 的加载顺序。各正式版和 beta target 见[版本矩阵](../architecture/project-structure.md#4-版本矩阵)；当前 stable 为 `v0.111.1`，当前 public-beta 为 `v0.115.0`，保留 `v0.114.0` 与共享 `v0.113.x`。
 
-默认内置官方 full family `v0.8.2`（revision 802）包含 12 个 target，支持 CoreCLR 和 Mono。`v0.115.0` 使用独立 DLL SHA、版本及 `original-v0.115.0` compile gate。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 保留独立记录，仍共享 `original-v0.111.0`、V1110 引用与 `STS2_TARGET_1110`；共享实现不保证跨版本联机。
+默认内置官方 full family `v0.8.4`（revision 804）包含 12 个 target，支持 CoreCLR 和 Mono。`v0.115.0` 使用独立 DLL SHA、版本及 `original-v0.115.0` compile gate。v0.111.1 stable / `public` 与 v0.111.0 beta / `public-beta` 保留独立记录，仍共享 `original-v0.111.0`、V1110 引用与 `STS2_TARGET_1110`；共享实现不保证跨版本联机。
 
 ## 1. 术语
 
@@ -210,6 +210,7 @@ Steam Cloud 与 WebDAV 的非强制同步使用逐文件的共同基线：仅本
 - `android_block_automatic_keyboard` 默认关闭；启用后只阻止 Godot 文本输入请求自动显示系统 / 内置键盘，仍可通过音量上键、快捷面板或键盘悬浮按钮显式打开。该设置保留在 `AndroidSettingsMerge` 白名单中，不能通过全局 IME 拦截实现。
 - 在**设置 → 操作**页底部的**键鼠与手柄**卡片中开启**外设操作（PC 模式）**（`android_input_mode=peripheral`）：下次启动起沿用原版键鼠、手柄操作，即使触摸也不再切换。不同于只改变三个选项的“原版操作”预设，该模式暂停全部触控辅助，不改已保存的各项偏好，也不拦截引擎的基础触摸输入。鼠标光标恢复、手柄扳机、Android Back、主菜单滚轮和方向焦点仍可用。启动器暂停悬浮键鼠、内置全键盘和自动弹出，音量上键或快捷面板仍可手动打开系统键盘。游戏内部分需 `v0.8.2` 或更新的完整兼容包，旧版和离线包不支持。关闭后重启恢复自动切换。
 - 使用新版 full 兼容包时，Android 返回手势或返回键在游戏内一次只执行一次取消或暂停，连续两次返回仍可分别操作。自动模式和外设操作模式均适用；实体键盘 Esc 的按下、松开和自定义键位不变。
+- 手柄 LT / RT（L2 / R2）按游戏当前键位生效，默认松开 LT 查看抽牌堆，松开 RT 查看弃牌堆。自动模式和外设操作模式均适用。完整兼容包 `v0.8.4` 修复了部分手柄松开后仍被当作按住的问题，右摇杆不再代替扳机。只发按键或扳机轴排列不同的手柄还需配套 `v0.1.16-fix` APK。
 - 默认模式（`android_input_mode=auto`）下，**full compat** 的 `MobileInputPolicyPatches` 按实际操作自动切换触屏与键鼠策略，不监听设备连接来切模式。真实实体键盘非重复按下、鼠标按键/滚轮或累计至少 4 个逻辑像素的净移动进入键鼠策略；过大的指针 warp 不计入切换，下一次手指按下恢复用户保存的触屏预览、奖励/商店二次确认与 tooltip 模式。实体键鼠使用原版 PC 语义，不改键位映射；实体 Escape 保留原版可重绑定的真实按下/松开，Android Back 才走 cancel/pause 兼容。内置全键盘、IME、音量/返回键及手柄不冒充实体键盘；浮动右键和引擎 `Device=-1` 触摸仿真仍属于触屏。
   - 手柄按游戏绑定的选择键时，战斗出牌、奖励选牌与其他单卡选择沿用原版流程，不触发触摸抬牌或额外确认。若先点过一张奖励牌再用手柄选另一张，以手柄选中的牌为准。无需开启 PC 模式，手指点牌仍保留原有偏好。
   - 来源 ABI：`GodotInputSourceHost` singleton 的 `android_input_source(int)`，数值为 Unknown=0、Touch=1、HardwareMouse=2、HardwareKeyboard=3、Virtual=4。C# 先 Connect，再调用 `bindInputSource(long)` 并传入 **plugin 自己**的 `GetInstanceId()`；staged runnable 在实际 native 派发前于 Godot 主线程同步发送来源边界，C# 先 `Input.FlushBufferedEvents()` 排空旧来源，再安装新来源。不能用 UI 线程的瞬时全局布尔值标记后续输入。NGame Ready 后在 root 最后一个 sibling 挂 plain Node + 小型 GDScript `_input` 信号观察器，确保策略更新早于游戏后代 `_Input` 和 GUI；不依赖普通 Microsoft.NET.Sdk 缺少的自定义 Godot C# 虚回调胶水。
@@ -220,7 +221,7 @@ Steam Cloud 与 WebDAV 的非强制同步使用逐文件的共同基线：仅本
 - “设置 → 操作 → 使用内置全键盘”（`android_builtin_full_keyboard`，默认关闭）启用应用内 PC 布局键盘，保留上方“全键盘 / 系统键盘”切换器；内置按键经 `GodotInputHandler.onKeyDown/onKeyUp` 走物理键盘路径，系统键盘继续复用原 Godot 输入代理。`BuiltinKeyboardLayout.Key` 在构造时将缺失的副标签统一保存为空字符串；空格键虽然有基础文本 `" "`，但没有副标签，不能把这种合法组合视为异常或在绘制时解引用 null。`BuiltinKeyboardViewTest.spaceIsUsableAfterTheFirstKeyboardDraw` 使用原生绘图覆盖面板首次绘制后点击空格的完整路径，避免仅测布局与触摸而漏掉 `onDraw()` 崩溃。
   - Esc 与 F1–F12 始终显示，左上角不再提供 Fn 折叠入口；切换系统键盘或收起重开后仍显示完整功能键行。方向键使用 `↑ ↓ ← →` 标签，继续发送物理方向键事件，不提交箭头字符。
   - 切换器右侧的关闭按钮会收起当前键盘与切换条，清空 Shift/Ctrl/Alt/Win/CapsLock 状态，但记住上次选择的键盘类型。系统键盘模式下，系统 IME 收起后切换条也自动隐藏；IME 尚未显示时的初始隐藏通知不会取消打开请求，切回全键盘后迟到的 IME 隐藏通知也不会关闭全键盘。系统模式的返回键交给 Android 收起 IME。
-  - Ctrl/Alt/Shift/Win 的持续锁定（`LOCKED`）使用更深背景，与未启用和只对下一键有效的锁存（`LATCHED`）区分；Caps Lock 开启时也使用深色。关闭键盘或离开游戏会清空这些状态。
+  - Ctrl/Alt/Shift/Win 可以用一根手指按住、另一根点目标键，也可以单点供下一键使用。长按到键帽变深色后松手即可持续锁定，例如依次点 `1` 到 `5` 发送 `Alt+1` 到 `Alt+5`；再点一次修饰键解锁。快捷键的效果由游戏或 MOD 的绑定决定。Caps Lock 单独切换，开启时也使用深色。切换键盘、关闭面板或游戏失焦会清空这些状态。
 - 快捷面板、鼠标左右键和键盘的悬浮按钮可以拖离初始位置，越过原按钮边界时仍完整显示。快捷面板入口松手后会自动贴边，键鼠按钮保留所选位置；按钮外的空白区域仍可操作游戏。
 - “设置 → 操作 → 键盘悬浮按钮”（`android_floating_keyboard_enabled`，默认关闭）提供独立的游戏内键盘入口，不申请系统悬浮窗权限，也不要求开启内置全键盘。点击时复用音量键/快捷面板的就绪检查与键盘路径：启用全键盘时打开上次选择的类型，未启用时打开系统软键盘。按钮可拖动，按安全区域比例独立保存位置，拖动/取消不打开键盘，空白区域不阻挡游戏触摸；收起键盘后按钮保留，暂停时拆除，返回游戏后按当前设置重建。开关写入当前 profile 的 `settings.save`，full compat 保存游戏设置时通过 `AndroidSettingsMerge` 保留。
 - “设置 → 操作 → 鼠标左右键悬浮按钮”（`android_floating_mouse_enabled`，默认关闭）独立于快捷面板，只在游戏 Activity 内显示，不申请系统悬浮窗权限。56dp 圆形按钮可拖动并记忆相对位置，避开系统栏/刘海；闲置 1.5 秒后淡至 20% 不透明度，操作时恢复。样式参考 [SlayTheAmethystModded](https://github.com/ModinMobileSTS/SlayTheAmethystModded)，输入逻辑和图标独立实现。
@@ -329,7 +330,7 @@ STS2Mobile.ModEntry
 
   稳态热路径维护约束：`MobileTooltipPatches` 在默认 `immediate` 模式下先返回，不建立逐帧追踪；需要接管时复用同一 owner/tip 的弱引用，详情界面分类按 owner 生命周期缓存，`TreeExiting` 后失效，以覆盖重新挂树。长按达到阈值或 tooltip 被重建时才执行完整显示切换，稳定显示时不反复扫描其他 tooltip，也不重复写相同的 `Visible`；原版 tooltip 跟随位置的 `_Process` 仍保留。长按期间 `Clear()`/重建必须延续同一按压计时，松手/明显拖动和详情页豁免不变。
 
-  触摸释放专用入口先过滤事件类型，再读平台/设置；`TouchInputPatches` 按实际运行时类型缓存反射成员，保留 MOD 子类型的查找边界。手柄兼容入口不为非轴事件创建映射迭代器。表情按钮只在有效按压期间把输入路由绑定到该按钮与当前 `NGame`，取消、松手、隐藏或退出树时解除；空闲输入不再按名称查找按钮，旧按钮退出不得清除新按钮的路由。
+  触摸释放专用入口先过滤事件类型，再读平台/设置；`TouchInputPatches` 按实际运行时类型缓存反射成员，保留 MOD 子类型的查找边界。手柄扳机只在进树时校正输入死区，由游戏按当前绑定处理，不再遍历私有按键表补发热键。表情按钮只在有效按压期间把输入路由绑定到该按钮与当前 `NGame`，取消、松手、隐藏或退出树时解除；空闲输入不再按名称查找按钮，旧按钮退出不得清除新按钮的路由。
 
   `IntentAnimationPatches` 使用 Harmony 字段注入读取当前动画名、Sprite 和浮动参数，不逐帧查找字段。已有原版 `_animationFrames: List<Texture2D>` 的 payload 直接复用该列表；旧 API 则按当前意图实例惰性缓存已播放纹理帧，换动画/退出树后解除引用。保持兼容层现有 24 FPS 动画和浮动 tween，不扩大预加载范围；`UpdateIntent()` 以外的战斗状态更新也必须立即反映到播放动画。legacy staging 同时注入 `IntentAnimationPatches.cs`、`TouchInputPatches.cs` 和 `AndroidInputCompatPatches.cs`。
 
@@ -355,7 +356,9 @@ STS2Mobile.ModEntry
 
    已核对版本在抽牌、出牌和状态变化时减少手牌列表、参战成员和效果查询的临时分配。每次仍按当前顺序重新判断谁在场、哪些牌可见和能否出牌。MOD 包装监听器返回值时不会绕过包装，直接改写相关迭代器时则沿用原逻辑。
 
-   使用更新的 full 兼容包和已核对的 RitsuLib（0.6.17–0.6.24、0.6.26）时，如果 RitsuLib 已因静态程序集加载不完整而必须遍历全部效果，抽牌和出牌不再为同一次判断反复扫描动态程序集。恢复正常后仍由 RitsuLib 决定能否筛选。无需改装前置库或修改存档；关闭「使用底层优化」并重启游戏可对照。
+   **RitsuLib 战斗卡顿**：启动器 v0.1.16 随包提供的 v0.8.2 没有对 RitsuLib 0.6.27 启用此优化。在「版本 → 兼容包 → 在线更新」刷新并安装 [v0.8.3](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.3) 或更新版本，保持「使用底层优化」开启，重新启动游戏即可。无需重装 APK、降级前置库或修改存档。「功耗优化」不控制此修复。
+
+   从 v0.8.3 起，兼容包识别实际的重复扫描，不再限制 RitsuLib 版本号。静态程序集加载不完整、RitsuLib 必须遍历全部效果时，抽牌和出牌不再为同一次判断反复扫描动态程序集。恢复正常后仍由 RitsuLib 决定能否筛选。
 
    **单人转场**：在已适配的本体上，黑屏期间补充当前角色、牌组、充能球、能力图标、提示与结算资源；后续房间增量补齐。已加载的局内共享项保留到下一局或回菜单；本房间的怪物、召唤物及专属效果随原版资源集合淘汰。当前牌组和遭遇的待编译代码优先于整个卡池和章节，不等待后台队列清空。联机不加这段等待，不为预热生成怪物、执行出牌或改变存档。
 
