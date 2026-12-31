@@ -147,7 +147,7 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 			pendingModExport = (ExtraSettingsRepository.ModSelection[]) savedInstanceState.getSerializable("pending_mod_export");
 		}
 		// Resolving the selected roots also bootstraps launch profiles, on the readiness worker.
-		ModInstallReadiness.open(this, () -> {
+		AnrReportActivity.beforeStartup(this, () -> pendingPickerResult == null, () -> {
 			MonoModTempCleanup.PROCESS.schedule(getFilesDir());
 			repository.ensureAppDirectories();
 		}, () -> openSettings(savedInstanceState));
@@ -1165,7 +1165,8 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	@Override
 	public void openSteamAccount() {
 		try {
-			startActivityForResult(new Intent(this, SteamAccountActivity.class), REQUEST_STEAM_PAYLOAD_RESULT);
+			startActivityForResult(new Intent(this, SteamAccountActivity.class)
+				.putExtra(SteamAccountActivity.EXTRA_ACCOUNT_IF_NEEDED, true), REQUEST_STEAM_PAYLOAD_RESULT);
 		} catch (Exception exception) {
 			showError(exception);
 		}
@@ -2451,11 +2452,15 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 	}
 
 	private void prepareAndStartGameAfterOptionalSteamCloudPull() {
-		if (SteamSettings.shouldPullBeforeLaunch(this) && SteamAuthStore.readAuthMaterial(this) != null) {
-			pullBeforeLaunch(Provider.STEAM, this::runWebDavPullThenLaunchIfEnabled);
-		} else {
-			runWebDavPullThenLaunchIfEnabled();
+		if (SteamSettings.shouldPullBeforeLaunch(this)) {
+			SteamAuthStore.AuthSnapshot account = SteamAuthStore.readSnapshot(this);
+			// A rejected or temporarily inaccessible login must still offer the launch-without-sync decision.
+			if (account.canVerify() || account.storageUnavailable) {
+				pullBeforeLaunch(Provider.STEAM, this::runWebDavPullThenLaunchIfEnabled);
+				return;
+			}
 		}
+		runWebDavPullThenLaunchIfEnabled();
 	}
 
 	private void runWebDavPullThenLaunchIfEnabled() {
@@ -2474,17 +2479,8 @@ public class GameSettingsActivity extends AppCompatActivity implements ExtraSett
 				next.run();
 				return;
 			}
-			boolean steam = provider == Provider.STEAM;
-			new MaterialAlertDialogBuilder(this)
-				.setTitle(steam ? R.string.steam_cloud_launch_sync_failed_title : R.string.webdav_cloud_launch_sync_failed_title)
-				.setMessage(getString(steam ? R.string.steam_cloud_launch_sync_failed_message : R.string.webdav_cloud_launch_sync_failed_message, result.message))
-				.setNegativeButton(android.R.string.cancel, null)
-				.setNeutralButton(steam ? R.string.steam_cloud_open_center : R.string.webdav_open_center, (dialog, which) -> {
-					if (steam) openSteamAccount();
-					else openWebDavCloud();
-				})
-				.setPositiveButton(R.string.launch_anyway, (dialog, which) -> prepareAndStartGame())
-				.show();
+			CloudSaveDialog.launchFailure(this, result, provider == Provider.STEAM ? this::openSteamAccount : this::openWebDavCloud,
+				this::prepareAndStartGame);
 		});
 		operation.before = this::createPreLaunchLocalSaveSnapshotIfNeeded;
 		operation.run(CloudSyncQueue.Action.PULL, false);

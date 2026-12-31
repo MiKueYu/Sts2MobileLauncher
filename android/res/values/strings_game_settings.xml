@@ -96,7 +96,7 @@
     <string name="workshop_supply_station_copyright_body">MOD content and attribution belong to their respective authors. Website names, pages and software belong to their rights holders. Steam / Valve and Mega Crit names and trademarks belong to their respective owners; neither this launcher nor the third-party service implies official authorization or affiliation.\n\nThis feature does not provide the game, grant a game or MOD license, or guarantee file safety or compatibility. Follow Steam and service terms and author licenses, preserve attribution, and do not bypass access restrictions or redistribute or sell content without permission. See the service links for its full statements and rights-holder contact information.</string>
     <string name="workshop_supply_station_visit">Visit Spire Supply Station</string>
     <string name="workshop_supply_station_terms">Terms of use</string>
-    <string name="workshop_supply_station_failure">Spire Supply Station download failed: %1$s\n\nTry again later, or turn off Download with Spire Supply Station to use Steam. This error does not mean you need to sign in to Steam on the service.</string>
+    <string name="workshop_supply_station_failure">Spire Supply Station download failed (Workshop #%2$s)\n%1$s\n\nTry again later. To use Steam instead, turn off Download with Spire Supply Station and download again from the item page. Do not enter your Steam credentials on the site.</string>
     <string name="workshop_supply_station_auth_hint">If you do not have a Steam account, or your account does not own the game, you can enable Download with Spire Supply Station in Workshop → Settings to try anonymous downloads through apricityx’s third-party service. Some items may remain unavailable. Read the About information and copyright statement beside the switch first.</string>
     <string name="workshop_supply_station_prerequisites_title">Prerequisite check incomplete</string>
     <string name="workshop_prerequisites_retry">Steam could not confirm the required MODs. Check your connection or enable compatible Workshop access, then retry.</string>
@@ -152,6 +152,7 @@
     <string name="workshop_download_progress_title">Workshop download</string>
     <string name="workshop_import_progress_title">Workshop import</string>
     <string name="workshop_import_done">Workshop MOD imported: %1$s</string>
+    <string name="workshop_import_failed">Download complete. Local MOD import failed.</string>
     <string name="workshop_download_login_hint">Steam download authorization failed. This item may require a Steam account that owns the game.</string>
     <string name="workshop_download_network_hint">Check your network connection or enable a Steam network accelerator.</string>
     <string name="workshop_download_missing_directory">Downloaded Workshop directory is missing.</string>
@@ -167,7 +168,7 @@
     <string name="workshop_update_unknown">Not checked yet.</string>
     <string name="workshop_update_available">Update available · remote updated %1$s</string>
     <string name="workshop_update_current">Up to date · checked %1$s</string>
-    <string name="workshop_update_failed">Update check failed: %1$s</string>
+    <string name="workshop_update_failed">Steam update check failed: %1$s</string>
     <string name="workshop_update_missing_detail">Steam did not return this item in the detail response.</string>
     <string name="workshop_update_summary">Workshop update check: %1$d update(s), %2$d current, %3$d failed.</string>
     <string name="workshop_menu">Menu</string>
@@ -452,7 +453,7 @@
     <string name="log_level_info_option">Normal (Info)</string>
     <string name="log_level_debug_option">Debug</string>
     <string name="log_level_very_debug_option">Very Debug</string>
-    <string name="log_level_info">Off disables godot.log and sts2.log entirely. Debug and Very Debug output can be very large and may affect performance. The selected level is applied next time the game starts.</string>
+    <string name="log_level_info">Off disables godot.log, sts2.log and new Android exit reports. Debug and Very Debug output can be very large and may affect performance. The selected level is applied next time the game starts.</string>
     <string name="view_logs">View Logs</string>
     <string name="section_files">Files</string>
     <string name="view_files">Browse Files</string>
@@ -578,6 +579,13 @@
     <string name="text_editor_status_loading">Loading…</string>
     <string name="text_editor_status_saving">Saving…</string>
     <string name="text_editor_status_unsaved">Unsaved</string>
+    <string name="anr_title">App stopped responding</string>
+    <string name="anr_startup_title">Game froze on startup</string>
+    <string name="anr_view">View ANR report</string>
+    <string name="anr_missing_trace">Thread stacks unavailable</string>
+    <string name="anr_export">Export logs</string>
+    <string name="anr_share">Share logs</string>
+    <string name="anr_launcher">Back to launcher</string>
     <string name="log_viewer_title">Logs</string>
     <string name="log_viewer_subtitle">Choose a log sorted by time</string>
     <string name="log_viewer_hint">Open, filter, and share generated log files.</string>
@@ -598,7 +606,7 @@
     <string name="log_viewer_filter_crash">Crash reports %1$d</string>
     <string name="log_viewer_filter_harmony">Harmony</string>
     <string name="log_viewer_filter_console">Console</string>
-    <string name="log_viewer_crash_banner">The last launch crashed: %1$s</string>
+    <string name="log_viewer_crash_banner">Latest crash or exit report: %1$s</string>
     <string name="log_viewer_crash_banner_action">View and share</string>
     <string name="log_viewer_entry_icon">Log source</string>
     <string name="log_viewer_action_select_all">Select all</string>
@@ -760,6 +768,9 @@
     <string name="peripheral_input_section_subtitle">Input switches automatically by default.</string>
     <string name="peripheral_input_switch">Peripheral controls (PC mode)</string>
     <string name="peripheral_input_hint">Use original keyboard, mouse and gamepad controls on next launch. Touch won’t switch modes. Touch aids, floating controls and automatic keyboard pop-ups pause until you switch back. In-game changes require a compatible full pack (not v0.8.1 or the offline pack).</string>
+    <string name="gamepad_swap_switch">Swap gamepad A/B and X/Y</string>
+    <string name="gamepad_swap_hint">%1$s\nTurn on if the button letters are reversed in the game. Takes effect on next game launch.</string>
+    <string name="gamepad_swap_connect">Connect a gamepad to set its button layout. Each gamepad has its own setting.</string>
     <string name="welcome_done_title">Ready</string>
     <string name="welcome_done_subtitle">Finish setup and continue to the launcher overview.</string>
     <string name="welcome_enter_settings">Enter settings</string>
@@ -1011,18 +1022,19 @@
     <string name="local_save_snapshot_reason_snapshot">snapshot</string>
     <string name="full_data_backup_title">Full app data backup</string>
     <string name="full_data_backup_subtitle">Compress and export all private app data.</string>
-    <string name="full_data_backup_info">Backs up the whole app private data directory, including game saves, game options, Extra Settings preferences, imported MODs, MOD profiles, logs and other private files. Importing replaces current private data with the backup contents; fully restart the game afterwards.</string>
+    <string name="full_data_backup_info">Backs up the whole app private data directory, including game saves, game options, Extra Settings preferences, imported MODs, MOD profiles, logs and other private files. Steam login credentials are device-bound and are never included. Importing replaces current private data with the backup contents; sign in to Steam again afterwards and fully restart the game.</string>
     <string name="full_data_backup_size_format">Private data: %1$s · MOD manifests: %2$d</string>
     <string name="full_data_backup_calculating">Private data: calculating…</string>
     <string name="full_data_backup_export">Export</string>
     <string name="full_data_backup_import">Restore full backup</string>
     <string name="full_data_backup_import_confirm_title">Restore full app data?</string>
-    <string name="full_data_backup_import_confirm_message">This will replace the current app private data with the selected backup, including saves, options, Extra Settings preferences and MODs. Current private data may be overwritten or deleted. Continue?</string>
+    <string name="full_data_backup_import_confirm_message">This will replace the current app private data with the selected backup, including saves, options, Extra Settings preferences and MODs. Steam login credentials are not included, so you will need to sign in to Steam again afterwards. Current private data may be overwritten or deleted. Continue?</string>
     <string name="full_data_backup_invalid_archive">The selected file is not a valid full app data backup.</string>
     <string name="status_busy_export_full_data_backup">Exporting full data backup…</string>
     <string name="status_busy_import_full_data_backup">Restoring full data backup…</string>
     <string name="status_export_full_data_backup_done">Full data backup exported.</string>
-    <string name="status_import_full_data_backup_done">Full data backup restored. Fully restart the game to apply it.</string>
+    <string name="status_import_full_data_backup_done">Full data backup restored. Steam login data was intentionally excluded; sign in to Steam again, then fully restart the game to apply it.</string>
+***
     <string name="settings_input_subtitle">Touch and controller behavior.</string>
     <string name="settings_input_info">The top presets only toggle the three core touch options. Advanced switches below can still be changed individually.</string>
     <string name="settings_input_details_title">Touch details</string>
@@ -1453,7 +1465,7 @@
     <string name="steam_account_status_title">Steam account</string>
     <string name="steam_account_status_subtitle">Login is used only for your own Steam download and Steam Cloud saves.</string>
     <string name="steam_account_safety_notice_title">Steam account safety notice</string>
-    <string name="steam_account_safety_notice_message">• This app &lt;b&gt;does not upload any Steam account information&lt;/b&gt;; it only saves the &lt;i&gt;refresh token&lt;/i&gt; locally.&lt;br/&gt;&lt;br/&gt;• Enter Steam account information only in this app when it was downloaded from a &lt;u&gt;trusted source&lt;/u&gt; to protect your account.&lt;br/&gt;&lt;br/&gt;• After installing &lt;i&gt;unknown MODs&lt;/i&gt;, we recommend logging out to avoid the potential risk of a malicious MOD reading the local RT and stealing the account.&lt;br/&gt;&lt;br/&gt;• Before using &lt;b&gt;Steam Cloud saves&lt;/b&gt;, please &lt;u&gt;make a backup first&lt;/u&gt; to avoid save loss caused by unexpected failures.&lt;br/&gt;&lt;br/&gt;• In mainland China, using Steam related services may require a &lt;i&gt;network accelerator&lt;/i&gt;.</string>
+    <string name="steam_account_safety_notice_message">• Sign in only on a trusted build. Credentials go directly to Steam. The launcher encrypts your session on this device and never saves your password or one-time codes.&lt;br/&gt;&lt;br/&gt;• &lt;b&gt;Never share a sign-in QR code or approve an unfamiliar request.&lt;/b&gt; Check the device and location in Steam.&lt;br/&gt;&lt;br/&gt;• Sign out before installing untrusted MODs. Malicious code could access your saved login.&lt;br/&gt;&lt;br/&gt;• Back up saves before syncing. Some networks may require a Steam accelerator.</string>
     <string name="steam_account_safety_notice_wait_button">Close(%1$ds)</string>
     <string name="steam_account_safety_notice_ack_button">Close</string>
     <string name="steam_account_safety_notice_open">Safety notice</string>
@@ -1467,10 +1479,31 @@ Last error: %4$s</string>
     <string name="steam_logout">Logout</string>
     <string name="steam_logout_confirm_title">Remove Steam credentials?</string>
     <string name="steam_logout_confirm_message">This removes the saved refresh token and Steam Guard data from this app. Local payloads and saves are kept.</string>
+    <string name="steam_storage_reset_button">Reset local Steam login data</string>
+    <string name="steam_storage_reset_confirm_title">Reset local Steam login data?</string>
+    <string name="steam_storage_reset_confirm_message">This deletes the old encrypted Steam login data on this device so a new login can be saved again. Saves, payloads and mods are kept. You will need to sign in to Steam again.</string>
+    <string name="steam_storage_reset_done">Local Steam login data reset. You can sign in again now.</string>
     <string name="steam_logged_out">Steam account removed.</string>
     <string name="steam_username_hint">Steam account name</string>
     <string name="steam_password_hint">Steam password</string>
-    <string name="steam_login_message">Your password is used only to create this login request and is never stored. While Steam Guard is pending, the app temporarily encrypts only the resumable request handle; it is removed after success, cancellation, or expiry.</string>
+    <string name="steam_login_message">Sign in directly with Steam. The launcher never saves your password or Steam Guard code.</string>
+    <string name="steam_signin_password">Sign in with password</string>
+    <string name="steam_signin_qr">Sign in with QR code</string>
+    <string name="steam_signin_qr_instructions">Scan with Steam Guard on another device. Check the request in Steam before approving. Never share this code.</string>
+    <string name="steam_signin_qr_notification">Return to the launcher to see your QR code.</string>
+    <string name="steam_signin_account_hint">Use your Steam account name, not your profile nickname.</string>
+    <string name="steam_signin_enter_account">Enter your Steam account name.</string>
+    <string name="steam_signin_enter_password">Enter your Steam password.</string>
+    <string name="steam_signin_email_confirmation">Check your email for a Steam confirmation link. Confirm only your own request, then return here.</string>
+    <string name="steam_signin_not_accepted">Steam did not accept this request. Check recent sign-ins in Steam. Do not approve unfamiliar requests or keep retrying.</string>
+    <string name="steam_signin_uncertain">Steam may have received your request. It was not sent again. Ignore any late prompts and start again when the connection is stable.</string>
+    <string name="steam_signin_storage_failure">Unable to update the saved sign-in. Unlock the device, check available storage and try again.</string>
+    <string name="steam_signin_failed">Steam sign-in failed. Check your connection and try again. If this continues, copy the sign-in diagnostics.</string>
+    <string name="steam_auth_copy_diagnostics">Copy sign-in diagnostics</string>
+    <string name="steam_signin_no_report">No sign-in diagnostics yet.</string>
+    <string name="steam_signin_report_copied">Copied diagnostics without account details or credentials.</string>
+    <string name="steam_signin_continue">Continue with %1$s</string>
+    <string name="steam_signin_account_changed">Steam account changed. Check the current account before downloading.</string>
     <string name="steam_status_logging_in">Logging in to Steam…</string>
     <string name="steam_status_verifying">Verifying Steam refresh token…</string>
     <string name="steam_status_verified">Steam token verified. SteamID64: %1$s</string>
@@ -1482,9 +1515,8 @@ Last error: %4$s</string>
     <string name="steam_guard_email_code">Enter the Steam Guard email code sent to %1$s.</string>
     <string name="steam_guard_email_code_retry">The previous email code was rejected. Enter the new code sent to %1$s.</string>
     <string name="steam_guard_confirmation_title">Mobile confirmation required</string>
-    <string name="steam_guard_confirmation_message">The login request has been saved and polling has already started. Open Steam and approve it; this app will keep waiting in the foreground service and can reconnect from the saved request when you return.</string>
+    <string name="steam_guard_confirmation_message">Open Steam and check the device and location. Approve only your request, then return here. We will keep waiting.</string>
     <string name="steam_guard_confirmation_open_button">Open Steam</string>
-    <string name="steam_guard_confirmation_wait_button">Keep waiting</string>
     <string name="steam_guard_cancel_login_button">Cancel login</string>
     <string name="steam_status_auth_preparing">Preparing a resumable Steam login…</string>
     <string name="steam_status_auth_starting">Creating the Steam login request…</string>
@@ -1493,9 +1525,9 @@ Last error: %4$s</string>
     <string name="steam_status_auth_reconnecting">Steam connection changed; reconnecting the saved login request…</string>
     <string name="steam_status_auth_submitting_code">Submitting the Steam Guard code…</string>
     <string name="steam_login_cancelled">Steam login cancelled.</string>
-    <string name="steam_auth_open_steam_unavailable">Steam mobile app was not found. Open it manually and approve the login request.</string>
+    <string name="steam_auth_open_steam_unavailable">Could not open Steam. Use Steam on another device or choose another offered method.</string>
     <string name="steam_auth_error_missing_credentials">Steam login stopped before a resumable request was created. Enter the account password again.</string>
-    <string name="steam_auth_error_unsupported_challenge">Steam returned an unsupported verification method. Try again and choose a Steam Guard code if available.</string>
+    <string name="steam_auth_error_unsupported_challenge">This verification method is not supported. Check your Steam Guard settings or try QR sign-in.</string>
     <string name="steam_auth_notification_channel">Steam login</string>
     <string name="steam_auth_notification_title">Steam login in progress</string>
     <string name="steam_auth_notification_preparing">Preparing a resumable login request…</string>
@@ -1527,7 +1559,6 @@ Last error: %4$s</string>
     <string name="steam_payload_branch_message">Enter the Steam branch to download. Use public unless you know the exact beta branch name.</string>
     <string name="steam_status_downloading_payload">Downloading STS2 payload from Steam…</string>
     <string name="steam_operation_progress_title">Steam operation in progress</string>
-    <string name="steam_operation_progress_hint">Please keep this screen open until the operation finishes.</string>
     <string name="steam_center_tab_download">Download</string>
     <string name="steam_center_tab_cloud">Cloud saves</string>
     <string name="steam_center_tab_account">Account</string>
@@ -1632,16 +1663,10 @@ Last error: %4$s</string>
     <string name="steam_cloud_force_push_confirm_title">Force local saves to Steam Cloud?</string>
     <string name="steam_cloud_force_push_confirm_message">This can overwrite newer Steam Cloud files. Remote deletions are not performed. Continue only if you are sure the local save root is the version you want.</string>
     <string name="steam_cloud_conflict_title">Steam Cloud conflict</string>
-    <string name="steam_cloud_conflict_message">%1$d file(s) changed both locally and in Steam Cloud since the last sync.\n\nConflicts: %2$s\n\nWhich copy do you want to keep?</string>
     <string name="steam_cloud_conflict_keep_local">Keep local (upload)</string>
     <string name="steam_cloud_conflict_keep_cloud">Keep cloud (download)</string>
     <string name="steam_cloud_auto_pull_busy">Pulling Steam Cloud saves before launch…</string>
     <string name="steam_cloud_auto_push_busy">Uploading Steam Cloud saves after clean exit…</string>
-    <string name="steam_cloud_launch_sync_failed_title">Steam Cloud sync failed</string>
-    <string name="steam_cloud_launch_sync_failed_message">Steam Cloud pull before launch failed:
-%1$s
-
-You can open the Steam center, cancel launch, or launch anyway using local saves.</string>
     <string name="steam_cloud_open_center">Steam center</string>
     <string name="cloud_operation_progress_title">Cloud operation in progress</string>
     <string name="webdav_cloud_title">WebDAV Cloud saves</string>
@@ -1687,13 +1712,10 @@ You can open the Steam center, cancel launch, or launch anyway using local saves
     <string name="webdav_cloud_force_push_confirm_title">Force local saves to WebDAV?</string>
     <string name="webdav_cloud_force_push_confirm_message">This can overwrite newer WebDAV files. Remote deletions are not performed. Continue only if you are sure the local save root is the version you want.</string>
     <string name="webdav_cloud_conflict_title">WebDAV conflict</string>
-    <string name="webdav_cloud_conflict_message">%1$d file(s) changed both locally and in WebDAV since the last sync.\n\nConflicts: %2$s\n\nWhich copy do you want to keep?</string>
     <string name="webdav_cloud_conflict_keep_local">Keep local (upload)</string>
     <string name="webdav_cloud_conflict_keep_cloud">Keep cloud (download)</string>
     <string name="webdav_cloud_auto_pull_busy">Pulling WebDAV saves before launch…</string>
     <string name="webdav_cloud_auto_push_busy">Uploading WebDAV saves after clean exit…</string>
-    <string name="webdav_cloud_launch_sync_failed_title">WebDAV sync failed</string>
-    <string name="webdav_cloud_launch_sync_failed_message">WebDAV pull before launch failed:\n%1$s\n\nYou can open the WebDAV center, cancel launch, or launch anyway using local saves.</string>
     <string name="webdav_cloud_safety_hint">Tip: use a dedicated app password or token where your WebDAV provider supports it. Unknown MODs may read local app files, so avoid storing high-value account credentials here.</string>
     <string name="compat_online_title">Official compatibility packs</string>
     <string name="compat_online_open">Online updates</string>

@@ -33,6 +33,7 @@ package com.godot.game;
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.GodotActivity;
 import org.godotengine.godot.GodotFragment;
+import org.godotengine.godot.input.GodotInputHandler;
 import org.godotengine.godot.plugin.GodotPlugin;
 
 import org.fmod.FMOD;
@@ -86,6 +87,10 @@ public class GodotApp extends GodotActivity {
 	private static volatile boolean currentWindowFocused;
 	private static volatile boolean currentResumed;
 	private File gameDir;
+	private File logsDir;
+	private GameHostSettings launchSettings;
+	private String currentRotation;
+	private AndroidLaunchLog launchLog;
 	private boolean redirectingBeforeEngine;
 	private android.view.OrientationEventListener orientationEventListener;
 	private InGameOverlayController inGameOverlayController;
@@ -152,7 +157,7 @@ public class GodotApp extends GodotActivity {
 		}
 		try {
 			updateNativeLoadingState(15, R.string.native_loading_verifying);
-			preparation.verifyPreparedFiles();
+			launchSettings = preparation.verifyPreparedFiles(launch);
 		} catch (IOException changed) {
 			Log.w(TAG, "Prepared artifacts changed; returning to background preparation.", changed);
 			deferLaunch();
@@ -163,7 +168,11 @@ public class GodotApp extends GodotActivity {
 			// through native creation so an installer cannot slip in after the final check.
 			boolean started = new ModInstallStore(getFilesDir(), launch.modsRoot()).withCleanRoot(() -> {
 				updateNativeLoadingState(22, R.string.native_loading_configuring);
+				gameDir = launch.gameDir();
+				logsDir = launch.logsDir();
+				launchLog = launch.log();
 				configureGameBeforeGodot(launch.steamId());
+				AndroidLaunchLog.configureNative(launchLog);
 				updateNativeLoadingState(62, R.string.native_loading_engine);
 				super.onCreate(savedInstanceState);
 			});
@@ -178,12 +187,12 @@ public class GodotApp extends GodotActivity {
 		} catch (IOException exception) {
 			throw new IllegalStateException("Cannot start Godot before MOD installation recovery succeeds.", exception);
 		}
-		applyConfiguredScreenOrientation();
+		applyConfiguredScreenOrientation(launchSettings.rotation());
 		currentInstance = this;
 		currentWindowFocused = hasWindowFocus();
-		logGodotAppLaunchSnapshot("onCreate_after_super");
-		requestDisplayRefreshRate("onCreate_after_super");
-		scheduleInGameOverlayAttach("onCreate_after_super");
+		logLaunchPhase("onCreate_after_super");
+		requestDisplayRefreshRate(launchSettings.refreshRate(), "onCreate_after_super");
+		inGameOverlayController = new InGameOverlayController(this);
 		if (!peripheralInput) {
 			floatingMouseInputController = new FloatingMouseInputController(this);
 			builtinKeyboardController = new BuiltinKeyboardController(this);
@@ -203,9 +212,8 @@ public class GodotApp extends GodotActivity {
 			bionicSteam = new BionicSteam(this);
 			bionicSteam.start(steamId);
 		}
-		Sts2LogcatCollector.startForSelectedProfile(this);
-		gameDir = new LaunchProfileManager(this).getSelectedGameDir();
-		logGodotAppLaunchSnapshot("onCreate_after_logcat_start");
+		GodotInputHandler.setSwappedGamepadsForLaunch(ExtraSettingsPreferences.swappedGamepads(this));
+		logLaunchPhase("onCreate_after_logcat_start");
 		GlesShaderCache.Mode cacheMode = RendererPreference.getShaderCacheMode(this);
 		String renderer = RendererPreference.getSelectedRenderer(this);
 		nativeLoadingRuntime = "coreclr".equals(runtime) ? "CoreCLR" : "Mono";
@@ -219,25 +227,20 @@ public class GodotApp extends GodotActivity {
 		}
 		SplashScreen.installSplashScreen(this);
 		StartupHealthTracker.markGameLaunchStarted(this);
-		applyConfiguredScreenOrientation();
+		applyConfiguredScreenOrientation(launchSettings.rotation());
 		EdgeToEdge.enable(this);
 		updateNativeLoadingState(50, R.string.native_loading_audio);
-		try {
-			JSONObject settings = new ExtraSettingsRepository(this).loadSettingsJson();
-			// The full pack selects its Harmony patches once, before the game enters the tree.
-			peripheralInput = ExtraSettingsRepository.isPeripheralInput(settings);
-			powerSavingModeAtLaunch = settings.optBoolean(ExtraSettingsRepository.KEY_POWER_SAVING_MODE, ExtraSettingsRepository.DEFAULT_POWER_SAVING_MODE);
-			audioCompatibilityMode = settings.optBoolean("audio_compatibility_mode", false);
-		} catch (Exception exception) {
-			Log.w(TAG, "Unable to read launch settings; using defaults.", exception);
-		}
+		// These are fixed for the lifetime of the engine and its host plugins.
+		peripheralInput = launchSettings.peripheralInput();
+		powerSavingModeAtLaunch = launchSettings.powerSaving();
+		audioCompatibilityMode = launchSettings.audioCompatibility();
 		try {
 			FMOD.setAudioCompatibilityMode(audioCompatibilityMode);
 			FMOD.init(this);
 		} catch (Throwable throwable) {
 			Log.w(TAG, "FMOD init failed; continuing so launcher diagnostics remain available.", throwable);
 		}
-		logGodotAppLaunchSnapshot("onCreate_before_super");
+		logLaunchPhase("onCreate_before_super");
 	}
 
 	private void redirectBeforeGodot(Intent target) {
@@ -309,22 +312,12 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
-	private void scheduleInGameOverlayAttach(String reason) {
-		View decor = getWindow() == null ? null : getWindow().getDecorView();
-		if (decor == null) {
-			return;
+	private void refreshInGameOverlay(GameHostSettings settings) {
+		try {
+			inGameOverlayController.onResume(settings);
+		} catch (Exception exception) {
+			Log.w(TAG, "Unable to refresh in-game overlay", exception);
 		}
-		decor.post(() -> {
-			try {
-				if (inGameOverlayController == null) {
-					inGameOverlayController = new InGameOverlayController(this);
-				}
-				inGameOverlayController.attach();
-				Log.i(TAG, "In-game overlay attach requested (" + reason + ")");
-			} catch (Exception exception) {
-				Log.w(TAG, "Unable to attach in-game overlay (" + reason + ")", exception);
-			}
-		});
 	}
 
 	private String describeIntent(Intent intent) {
@@ -338,176 +331,24 @@ public class GodotApp extends GodotActivity {
 			+ "; extras=" + (extras == null ? "null" : extras.keySet().toString());
 	}
 
-	private void logGodotAppLaunchSnapshot(String phase) {
-		try {
-			LaunchProfileManager manager = new LaunchProfileManager(this);
-			LaunchProfileManager.LaunchProfile profile = manager.getSelectedProfile();
-			LaunchProfileManager.GamePayload payload = profile == null ? null : profile.payload;
-			CompatPackManager compatManager = new CompatPackManager(this);
-			CompatPackManager.CompatPack pack = null;
-			try {
-				pack = compatManager.getSelectedPack();
-			} catch (Exception exception) {
-				Log.w(TAG, "DIAG GodotApp selected pack lookup failed phase=" + phase, exception);
-			}
-			File publishDir = new File(getFilesDir(), ".godot/mono/publish/arm64");
-			Log.i(TAG,
-				"DIAG GodotApp snapshot phase=" + phase
-					+ " filesDir=" + getFilesDir().getAbsolutePath()
-					+ " selectedProfileId=" + manager.getSelectedProfileId()
-					+ " profile=" + describeProfile(profile)
-					+ " payload=" + describePayload(payload)
-					+ " compatEnabled=" + compatManager.isCompatPackEnabled()
-					+ " selectedCompatId=" + manager.getSelectedCompatPackId()
-					+ " selectedCompatTargetId=" + manager.getSelectedCompatTargetId()
-					+ " selectedPack=" + describeCompatPack(pack)
-					+ " gameDir=" + describeFile(manager.getSelectedGameDir())
-					+ " selectedInstanceJson=" + describeFile(new File(getFilesDir(), "launcher/selected_instance.json"))
-					+ " selectedCompatJson=" + describeFile(new File(getFilesDir(), "launcher/selected_compat_pack.json"))
-					+ " stagedOverlay=" + describeFile(new File(getFilesDir(), "port_compat.pck"))
-					+ " publishDir=" + describeFile(publishDir));
-			logPublishSnapshot(publishDir, phase);
-			logSmallFileText(new File(getFilesDir(), "launcher/selected_instance.json"), phase, "selected_instance_json");
-			logSmallFileText(new File(getFilesDir(), "launcher/selected_compat_pack.json"), phase, "selected_compat_json");
-		} catch (Exception exception) {
-			Log.w(TAG, "DIAG GodotApp snapshot failed phase=" + phase, exception);
-		}
-	}
-
-	private String describeProfile(LaunchProfileManager.LaunchProfile profile) {
-		if (profile == null) {
-			return "null";
-		}
-		return "id=" + safe(profile.id)
-			+ ",payloadId=" + safe(profile.payloadId)
-			+ ",compatPackId=" + safe(profile.compatPackId)
-			+ ",compatTargetId=" + safe(profile.compatTargetId)
-			+ ",saveMode=" + safe(profile.saveMode)
-			+ ",modsMode=" + safe(profile.modsMode)
-			+ ",ready=" + profile.ready
-			+ ",dir=" + describeFile(profile.dir);
-	}
-
-	private String describePayload(LaunchProfileManager.GamePayload payload) {
-		if (payload == null) {
-			return "null";
-		}
-		return "id=" + safe(payload.id)
-			+ ",version=" + safe(payload.version)
-			+ ",commit=" + safe(payload.commit)
-			+ ",ready=" + payload.ready
-			+ ",dllSha=" + shortText(payload.sts2DllSha256)
-			+ ",pckSha=" + shortText(payload.pckSha256)
-			+ ",gameDir=" + describeFile(payload.gameDir);
-	}
-
-	private String describeCompatPack(CompatPackManager.CompatPack pack) {
-		if (pack == null) {
-			return "null";
-		}
-		return "id=" + safe(pack.packId)
-			+ ",targetId=" + safe(pack.targetId)
-			+ ",kind=" + safe(pack.packKind)
-			+ ",matchMode=" + safe(pack.matchMode)
-			+ ",version=" + safe(pack.compatVersion)
-			+ ",target=" + safe(pack.targetLabel())
-			+ ",ready=" + pack.ready
-			+ ",dir=" + describeFile(pack.dir)
-			+ ",dll=" + describeFile(pack.dllFile)
-			+ ",overlay=" + describeFile(pack.overlayPckFile);
-	}
-
-	private void logPublishSnapshot(File publishDir, String phase) {
-		String[] importantNames = new String[] {
-			"STS2Mobile.dll",
-			"0Harmony.dll",
-			"MonoMod.Core.dll",
-			"MonoMod.Utils.dll",
-			"MonoMod.Iced.dll",
-			"GodotSharp.dll",
-			"sts2.dll",
-			"sts2.deps.json",
-			"sts2.runtimeconfig.json"
-		};
-		StringBuilder builder = new StringBuilder("DIAG GodotApp publish_snapshot phase=").append(phase).append(" dir=").append(describeFile(publishDir));
-		for (String name : importantNames) {
-			builder.append("; ").append(name).append("=").append(describeFile(new File(publishDir, name)));
-		}
-		builder.append("; entries=").append(listDirectorySample(publishDir, 40));
-		Log.i(TAG, builder.toString());
-	}
-
-	private void logSmallFileText(File file, String phase, String label) {
-		try {
-			if (file == null || !file.isFile()) {
-				Log.i(TAG, "DIAG GodotApp " + label + " phase=" + phase + " file=" + describeFile(file));
-				return;
-			}
-			String text = readTextFile(file);
-			if (text.length() > 4000) {
-				text = text.substring(0, 4000) + "...<truncated>";
-			}
-			Log.i(TAG, "DIAG GodotApp " + label + " phase=" + phase + " file=" + describeFile(file) + " text=" + text.replace('\n', ' '));
-		} catch (Exception exception) {
-			Log.w(TAG, "DIAG GodotApp failed to read " + label + " phase=" + phase, exception);
-		}
-	}
-
-	private String listDirectorySample(File dir, int limit) {
-		if (dir == null) {
-			return "null";
-		}
-		File[] files = dir.listFiles();
-		if (files == null) {
-			return "list_null";
-		}
-		List<String> names = new ArrayList<>();
-		for (File file : files) {
-			String suffix = file.isDirectory() ? "/" : "(" + file.length() + ")";
-			names.add(file.getName() + suffix);
-		}
-		names.sort(String.CASE_INSENSITIVE_ORDER);
-		if (names.size() > limit) {
-			return names.subList(0, limit).toString() + " ... total=" + names.size();
-		}
-		return names.toString();
-	}
-
-	private String describeFile(File file) {
-		if (file == null) {
-			return "null";
-		}
-		return file.getAbsolutePath()
-			+ "{exists=" + file.exists()
-			+ ",file=" + file.isFile()
-			+ ",dir=" + file.isDirectory()
-			+ ",bytes=" + (file.isFile() ? file.length() : -1L)
-			+ ",mtime=" + (file.exists() ? file.lastModified() : -1L)
-			+ "}";
-	}
-
-	private String safe(String value) {
-		return value == null ? "" : value.replace('\n', ' ').replace('\r', ' ');
-	}
-
-	private String shortText(String value) {
-		if (value == null || value.isEmpty()) {
-			return "";
-		}
-		return value.substring(0, Math.min(12, value.length()));
+	// The preparation worker logged the selected profile, staged pack and publish files.
+	// Mark only the transitions here; do not re-open files or post work into a later session.
+	private void logLaunchPhase(String phase) {
+		if (launchSettings.loggingEnabled()) Log.i(TAG, "DIAG GodotApp phase=" + phase);
 	}
 
 	@Override
 	public List<String> getCommandLine() {
 		List<String> superCommandLine = super.getCommandLine();
-		Log.i(TAG, "DIAG GodotApp.getCommandLine super=" + superCommandLine);
+		if (redirectingBeforeEngine) return superCommandLine;
+		if (launchSettings.loggingEnabled()) Log.i(TAG, "DIAG GodotApp.getCommandLine super=" + superCommandLine);
 		List<String> commandLine = new ArrayList<>(superCommandLine);
 		Collections.addAll(commandLine, RendererPreference.buildGodotCommandLineArgs(this));
 		writePerformanceOverlayLaunchFlag();
 		appendGodotLogFileCommandLineArgs(commandLine);
 		BionicSteamMode.appendPlatformArguments(commandLine, bionicSteam != null);
 		appendSts2LogLevelCommandLineArgs(commandLine);
-		File pckFile = new File(getGameDir(), PCK_FILE_NAME);
+		File pckFile = new File(gameDir, PCK_FILE_NAME);
 		if (pckFile.isFile()) {
 			String pckPath = pckFile.getAbsolutePath();
 			commandLine.add("--main-pack");
@@ -528,9 +369,9 @@ public class GodotApp extends GodotActivity {
 				appendAndroidLaunchLog("No imported PCK and no bootstrap PCK asset available.");
 			}
 		}
-		Log.i(TAG, "DIAG GodotApp.getCommandLine final=" + commandLine);
-		appendAndroidLaunchLog("Final Godot command line: " + commandLine);
-		logGodotAppLaunchSnapshot("getCommandLine_final");
+		if (launchSettings.loggingEnabled()) Log.i(TAG, "DIAG GodotApp.getCommandLine final=" + commandLine);
+		appendAndroidLaunchLog("Godot command line prepared");
+		logLaunchPhase("getCommandLine_final");
 		return commandLine;
 	}
 
@@ -538,7 +379,7 @@ public class GodotApp extends GodotActivity {
 		File flag = new File(new File(getFilesDir(), "launcher"), "enable_debug_menu.flag");
 		try {
 			ensureDirectory(flag.getParentFile());
-			String mode = new ExtraSettingsRepository(this).getPerformanceOverlayModeForLaunch();
+			String mode = launchSettings.performanceOverlay();
 			if (!ExtraSettingsRepository.PERFORMANCE_OVERLAY_OFF.equals(mode)) {
 				try (OutputStream outputStream = new FileOutputStream(flag, false)) {
 					outputStream.write((mode + "\n").getBytes(StandardCharsets.UTF_8));
@@ -554,12 +395,7 @@ public class GodotApp extends GodotActivity {
 	}
 
 	private void appendGodotLogFileCommandLineArgs(List<String> commandLine) {
-		if (ExtraSettingsRepository.LOG_LEVEL_OFF.equals(new ExtraSettingsRepository(this).getLogLevelForLaunch())) {
-			Log.i(TAG, "Godot runtime log file disabled by log level setting.");
-			appendAndroidLaunchLog("Godot --log-file disabled by log level setting.");
-			return;
-		}
-		File logsDir = new LaunchProfileManager(this).getSelectedLogsRootDir();
+		if (!launchSettings.loggingEnabled()) return;
 		File godotLogFile = new File(logsDir, "godot.log");
 		try {
 			ensureDirectory(logsDir);
@@ -574,13 +410,8 @@ public class GodotApp extends GodotActivity {
 	}
 
 	private void appendSts2LogLevelCommandLineArgs(List<String> commandLine) {
-		String configuredLevel = new ExtraSettingsRepository(this).getLogLevelForLaunch();
-		if (ExtraSettingsRepository.LOG_LEVEL_OFF.equals(configuredLevel)) {
-			Log.i(TAG, "STS2 runtime log command line disabled by log level setting.");
-			appendAndroidLaunchLog("STS2 runtime log command line disabled by log level setting.");
-			return;
-		}
-		String commandLineLevel = toSts2LogLevelArgument(configuredLevel);
+		if (!launchSettings.loggingEnabled()) return;
+		String commandLineLevel = toSts2LogLevelArgument(launchSettings.logLevel());
 		String[] logTypes = new String[] { "Generic", "Network", "Actions", "GameSync", "VisualSync" };
 		for (String logType : logTypes) {
 			commandLine.add("-log");
@@ -641,23 +472,7 @@ public class GodotApp extends GodotActivity {
 	}
 
 	private void appendAndroidLaunchLog(String message) {
-		try {
-			File logsDir = new LaunchProfileManager(this).getSelectedLogsRootDir();
-			ensureDirectory(logsDir);
-			File launchLog = new File(logsDir, "android-launch.log");
-			String line = new java.util.Date() + "  " + message + "\n";
-			try (OutputStream outputStream = new FileOutputStream(launchLog, true)) {
-				outputStream.write(line.getBytes(StandardCharsets.UTF_8));
-			}
-		} catch (Exception ignored) {
-		}
-	}
-
-	private File getGameDir() {
-		if (gameDir == null) {
-			gameDir = new LaunchProfileManager(this).getSelectedGameDir();
-		}
-		return gameDir;
+		if (launchLog != null) launchLog.append(message);
 	}
 
 	private String extractBootstrapPck() {
@@ -731,8 +546,7 @@ public class GodotApp extends GodotActivity {
 		return target;
 	}
 
-	private void requestDisplayRefreshRate(String reason) {
-		String mode = new ExtraSettingsRepository(this).getDisplayRefreshRateModeForLaunch();
+	private void requestDisplayRefreshRate(String mode, String reason) {
 		HighRefreshRateController.RefreshRateMode requestMode = switch (mode) {
 			case ExtraSettingsRepository.DISPLAY_REFRESH_RATE_60HZ -> HighRefreshRateController.RefreshRateMode.HZ60;
 			case ExtraSettingsRepository.DISPLAY_REFRESH_RATE_SYSTEM -> HighRefreshRateController.RefreshRateMode.SYSTEM;
@@ -752,19 +566,16 @@ public class GodotApp extends GodotActivity {
 			performanceRecorder = PerformanceRecorder.startIfEnabled(this, powerSavingModeAtLaunch);
 		}
 		highRefreshRateController.onResumed(this, getGodot(), currentWindowFocused);
-		applyConfiguredScreenOrientation();
+		GameHostSettings settings = GameHostSettings.read(this);
+		applyConfiguredScreenOrientation(settings.rotation());
 		updateWindowAppearance.run();
-		requestDisplayRefreshRate("onResume");
-		if (inGameOverlayController != null) {
-			inGameOverlayController.onResume();
-		} else {
-			scheduleInGameOverlayAttach("onResume");
-		}
+		requestDisplayRefreshRate(settings.refreshRate(), "onResume");
+		refreshInGameOverlay(settings);
 		if (floatingMouseInputController != null) {
-			floatingMouseInputController.onResume();
+			floatingMouseInputController.onResume(settings.floatingMouse());
 		}
 		if (builtinKeyboardController != null) {
-			builtinKeyboardController.onResume();
+			builtinKeyboardController.onResume(settings);
 		}
 	}
 
@@ -845,24 +656,8 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
-	private void applyConfiguredScreenOrientation() {
-		String mode = ExtraSettingsRepository.SCREEN_ROTATION_USER_LANDSCAPE;
-		try {
-			File settingsFile = getSettingsFile();
-			if (settingsFile.isFile()) {
-				String content = readTextFile(settingsFile).trim();
-				if (!content.isEmpty()) {
-					JSONObject settings = new JSONObject(content);
-					String fallback = settings.optBoolean("android_flip_screen_180", false)
-						? ExtraSettingsRepository.SCREEN_ROTATION_REVERSE_LANDSCAPE
-						: ExtraSettingsRepository.SCREEN_ROTATION_USER_LANDSCAPE;
-					mode = ExtraSettingsRepository.normalizeScreenRotationMode(settings.optString(ExtraSettingsRepository.KEY_SCREEN_ROTATION_MODE, fallback));
-				}
-			}
-		} catch (Exception exception) {
-			Log.w(TAG, "Unable to read screen rotation mode; using auto.", exception);
-		}
-
+	private void applyConfiguredScreenOrientation(String mode) {
+		currentRotation = mode;
 		int orientation;
 		switch (mode) {
 			case ExtraSettingsRepository.SCREEN_ROTATION_PORTRAIT:
@@ -990,20 +785,14 @@ public class GodotApp extends GodotActivity {
 		return getGodotKeyboardRootView();
 	}
 
-	/** Called by {@link GodotKeyboardHost} when Godot wants text input. */
-	void onGameKeyboardRequestedFromGodot() {
-		runOnUiThread(() -> {
-			if (!currentResumed || !isGameWindowInteractive()) {
-				return;
-			}
-			if (peripheralInput || ExtraSettingsRepository.isAutomaticKeyboardBlocked(this)) {
-				Log.i(TAG, "Automatic keyboard request blocked by user setting.");
-				return;
-			}
-			if (builtinKeyboardController != null && builtinKeyboardController.showKeyboard()) {
-				Log.i(TAG, "Keyboard opened for Godot text input.");
-			}
-		});
+	/** UI-thread entry for engine requests only. Shortcuts and tab changes bypass it. */
+	boolean onGameKeyboardRequestedFromGodot() {
+		if (peripheralInput || ExtraSettingsRepository.isAutomaticKeyboardBlocked(this)) return false;
+		return builtinKeyboardController != null && builtinKeyboardController.showKeyboard();
+	}
+
+	void onGameKeyboardClosedFromGodot() {
+		if (builtinKeyboardController != null) builtinKeyboardController.hideBoth(false);
 	}
 
 	/** Called once the Godot main loop exists so deferred IME requests can retry. */
@@ -1013,9 +802,9 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
-	/** GodotApp instance used by the keyboard host plugin callbacks. */
-	static GodotApp currentInstance() {
-		return currentInstance;
+	static GodotKeyboardHost currentKeyboardHost() {
+		GodotApp activity = currentInstance;
+		return activity == null ? null : activity.keyboardHostPlugin;
 	}
 
 	private View getGodotKeyboardRootView() {
@@ -1056,7 +845,9 @@ public class GodotApp extends GodotActivity {
 		if (mixerHostPlugin != null) mixerHostPlugin.onWindowFocusChanged(hasFocus);
 		highRefreshRateController.onWindowFocusChanged(this, getGodot(), hasFocus);
 		if (hasFocus) {
-			requestDisplayRefreshRate("onWindowFocusChanged");
+			// Resume and explicit in-game changes resolve the save and update the mirror.
+			// A focus bounce (IME, system UI) only needs to renew the current surface vote.
+			requestDisplayRefreshRate(ExtraSettingsPreferences.getDisplayRefreshRateMode(this), "onWindowFocusChanged");
 		}
 		if (floatingMouseInputController != null) {
 			floatingMouseInputController.onWindowFocusChanged(hasFocus);
@@ -1121,12 +912,15 @@ public class GodotApp extends GodotActivity {
 				screen.post(this::dismissNativeLoadingScreen);
 			}
 		});
+		ExitReports.gameStarted(this);
 		StartupHealthTracker.markGameLaunchFinished(this);
-		applyConfiguredScreenOrientation();
-		runOnUiThread(updateWindowAppearance);
-		scheduleInGameOverlayAttach("onGodotMainLoopStarted");
-		requestDisplayRefreshRate("onGodotMainLoopStarted");
 		runOnUiThread(() -> {
+			if (currentInstance != this || !currentResumed) return;
+			// Godot can reset the orientation as it initializes. Reapply the latest UI
+			// selection, not the original launch snapshot or a render-thread file read.
+			applyConfiguredScreenOrientation(currentRotation);
+			updateWindowAppearance.run();
+			requestDisplayRefreshRate(ExtraSettingsPreferences.getDisplayRefreshRateMode(this), "onGodotMainLoopStarted");
 			if (floatingMouseInputController != null) {
 				floatingMouseInputController.onGodotMainLoopStarted();
 			}
@@ -1139,13 +933,13 @@ public class GodotApp extends GodotActivity {
 		if (activity == null) {
 			return;
 		}
-		activity.runOnUiThread(activity::applyConfiguredScreenOrientation);
+		activity.runOnUiThread(() -> activity.applyConfiguredScreenOrientation(GameHostSettings.read(activity).rotation()));
 	}
 
 	public static void applySelectedDisplayRefreshRateFromGame() {
 		GodotApp activity = currentInstance;
 		if (activity != null) {
-			activity.runOnUiThread(() -> activity.requestDisplayRefreshRate("in_game_settings"));
+			activity.runOnUiThread(() -> activity.requestDisplayRefreshRate(GameHostSettings.read(activity).refreshRate(), "in_game_settings"));
 		}
 	}
 

@@ -24,7 +24,7 @@ cp local.properties.example local.properties
 | `DOTNET_BIN` | `.NET SDK` 可执行文件，用于编译 `STS2Mobile.dll`。 |
 | `STS2_ANDROID_RUNTIME_REFERENCE_ROOT` | 参考 Android template 目录，需包含 `libs/`、`assets/dotnet_bcl/`、`gradle/wrapper/gradle-wrapper.jar`。 |
 | `STS2_FMOD_PLUGIN_AAR` | FMOD Android AAR；同版本 2.03.06 arm64 native 库默认取其旁边的 `arm64/`。 |
-| `STS2_FMOD_ANDROID_LIBS_DIR` | FMOD 2.03.06 原生三件套目录。显式配置优先；`dual` 在[重编后](building-and-packaging.md#fmod-16k)优先使用 `local-inputs/fmod-16k/playback/arm64`。其他情况下默认 AAR 旁的 `arm64/`。原 16 KiB 目录仍可显式选用。仅接受已固定摘要的桥，两个引擎库不变。 |
+| `STS2_FMOD_ANDROID_LIBS_DIR` | FMOD 2.03.06 原生三件套目录。显式配置优先；`dual` 在[重编后](building-and-packaging.md#fmod-16k)优先使用 `local-inputs/fmod-16k/playback-io/arm64`，其次为旧版 `playback/arm64`，否则默认 AAR 旁的 `arm64/`。原 16 KiB 目录仍可显式选用。仅接受已固定摘要的桥，两个引擎库不变。 |
 | `STS2_CRYPTO_NATIVE_JAR` | Godot/Mono crypto native Java wrapper jar。 |
 | `STS2_ORIGINAL_V103_ROOT` 或 `STS2_ORIGINAL_V103_REFERENCE_DIR` | v0.103.x stable original compile gate 引用。 |
 | `STS2_ORIGINAL_V1061_ROOT` 或 `STS2_ORIGINAL_V1061_REFERENCE_DIR` | v0.106.1 beta（旧测试）original compile gate 引用。 |
@@ -63,7 +63,7 @@ cp local.properties.example local.properties
 | `runtime.fmod_android_libs_dir` | 同上方 `STS2_FMOD_ANDROID_LIBS_DIR` | 当 native 库与 AAR 分开放置时指定目录；环境变量 `STS2_FMOD_ANDROID_LIBS_DIR` 优先，要求经过校验的 2.03.06 三件套。 |
 | `compat.default_reference_flavor` | `original-v0.115.0` | 当前 public-beta fallback 使用 v0.115.0 原版引用；保留的 v0.114.0 与 v0.113.x flavor 可显式选择。 |
 | `compat.pack_build_mode` | `release` | 验签并原样内置官方 schema 2 ZIP；`matrix` 从当前 `port-mod` checkout 编译 active targets；`legacy` 为多分支 schema 1 回退诊断。环境变量：`COMPAT_PACK_BUILD_MODE`。 |
-| `compat.bundled_release_tag` | `tools/android/bundled-compat-release.json`（当前 `v0.8.4`） | `release` 模式选择固定已发布 tag；显式 `latest` 用 GitHub 稳定 Release 的签名索引解析。环境变量：`COMPAT_BUNDLED_RELEASE_TAG`。 |
+| `compat.bundled_release_tag` | `tools/android/bundled-compat-release.json`（当前 `v0.8.5`） | `release` 模式选择固定已发布 tag；显式 `latest` 用 GitHub 稳定 Release 的签名索引解析。环境变量：`COMPAT_BUNDLED_RELEASE_TAG`。 |
 | `compat.bundled_release_dir` | 空 | 可选离线输入目录，必须含 ZIP、索引及签名，和在线输入走相同校验。指定后失败不回退。环境变量：`COMPAT_BUNDLED_RELEASE_DIR`。 |
 | `compat.bundled_packs_config` | `tools/android/bundled-compat-packs.json` | legacy 模式的内置包分支列表。 |
 | `compat.asset_dir` | `android/assets/compat_packs` | 内置兼容包输出到 APK assets 的目录；生成 zip 已 gitignore，不提交。 |

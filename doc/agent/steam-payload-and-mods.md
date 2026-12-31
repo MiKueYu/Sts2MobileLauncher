@@ -52,12 +52,16 @@
 ## 3. Steam 登录、SteamPipe 下载与 Manifest 选择
 
 - **首次安全提示**：`SteamAccountActivity` 首次打开显示带 5 秒倒计时的账号安全提示，页面底部常驻“安全说明”按钮。
+- **加密存储不可用**：当前清单自动加载、手动刷新、下载及云同步共用可滚动的完整恢复提示，不能把重置指引放进两行 Snackbar。「前往账号安全」只选中账号页；只有另行确认重置才允许清理凭据。取消后可重试，恢复可读后不能沿用不可读时的清单状态。回归 `SteamSignInTest`。
 - **可恢复认证事务（`SteamAuthForegroundService` / `SteamAuthTransactionManager`）**：
   - 密码与本次 Guard 动态码仅经进程内 binder/内存传给服务，**禁止**写入 Intent、Bundle、磁盘、通知或日志。
   - BeginAuth 成功后把短期 transaction handle（transaction id、client/request id、轮询间隔、challenge/phase、deadline、reusable guard data）写入 `EncryptedSharedPreferences`，默认 4 分钟过期。
   - 以 `dataSync` 前台服务持有轮询：手机 App 确认 challenge 选中即刻轮询，用户可直接切 Steam App 批准，无需点“已批准”或依赖小窗/WakeLock；`SteamAccountActivity.onStop()` 只解绑观察者不取消事务。
   - CM WebSocket 断开时新建未认证连接，复用加密保存的 `client_id`/`request_id`（及轮换的 `new_client_id`）续接 `PollAuthSessionStatus`；Activity/可恢复进程重启后从同一 handle 恢复。
   - 成功仅在 transaction generation 匹配时原子写 refresh token 并删 pending handle（迟到旧结果不得覆盖新登录）；取消/超时/无效 handle 只清 pending，不清既有已登录账号。
+  - 密码和扫码 Begin、Guard code 更新一律禁止传输层或服务层自动重放；动态码送达不明先查原事务。只展示 Steam 提供的验证方式，切换在串行 worker 排在当前 poll 后，保留原 deadline；邮箱确认不是手机批准。常驻卡在切应用后重新绑定，不隐藏尚未完成的确认。
+  - 扫码仅从 Steam 返回的官方挑战地址在本机生成；轮换地址与 client ID 同步保存到加密 handle，完成前不假设账号身份。禁止把地址、账号、标识符或原始异常写进复制诊断。诊断仅含应用/系统版本、验证方式、阶段、耗时、连接/轮询次数、网络类型和 EResult。
+  - 登录 CM 使用独立 25 秒发现/建连预算，单节点 5 秒，按当前网络隔离成功候选；不使用工坊兼容域名。已保存不代表已验证，Steam 中心 / 工坊显式验证必须在线且绑定账号代次，断网、加密存储暂时失败和云操作错误不得清账号。回归：`SteamLoginCmTest`、`SteamAuthTransactionHandleTest`、`SteamSignInTest`、`SteamAuthPanelTest`、`SteamAuthDeadlineTest`、`SteamAuthTerminalActivityTest`、`ModalScrollingTest`、`SteamPayloadResumeTest`。
 - **SteamPipe 本体下载**：
   - 提供 1 / 2 / 4 个 chunk worker（默认 2），复用 prepared manifest，单 writer 按 offset 落盘，结果通道与在途数据受 16–64 MiB 自适应内存预算约束，`.payload_manifest.json` 的 `source.steam` 记录 `concurrent_chunks`。
   - 任务目录稳定为 `<files>/steam/downloads/payload-<fingerprint>/`：同 branch/depot/manifest 重试校验 `*.steam.part` 续传；旧 `staging-*`/`failed-*` 直接清理，其他 fingerprint 超 7 天清理。
@@ -79,7 +83,10 @@
 - **已结算对局**：普通拉取仅在本机同档位的当前局和备份均不存在、远端文件逐一匹配已绑定的共同基线、校验后的 `start_time` 与 `rng.seed` 对应本地同目录 `history/<start_time>.run` 内的 `start_time`、`seed` 和布尔 `win` 时，才跳过该局存档或备份的安装。单人、联机和 `.backup` 均需检查；不得根据文件缺失、传入的历史、文件时间或其他档位的历史推断删除。保留远端文件、备份、冲突确认和显式强制拉取。回归：`CloudManagementTest`、`CloudSyncSafetyTest`、`SavePreviewTest`。
 - **白名单与命名空间**：Steam/WebDAV 白名单均含 `profile.save` 与 `modded/profile.save`；普通与 MOD namespace 不合并（纯 UI MOD 也可能切 modded）。WebDAV 远端路径 `<base>/SlayTheSpire2/saves/<slot>/`（`.sts2re/manifest.json` 存 SHA-1），不做远端删除镜像，`settings.save` 仅在显式开启实验开关时同步。
 - **Steam Cloud 路径与上传批处理**：新上传使用裸 RemoteStorage SDK 文件名，**禁止**自动加 `%GameInstall%/`（真实请求返 `NoMatch`）；若远端清单返回该前缀，本地映射大小写不敏感并兼容斜杠，更新保留原始远端名。非空上传计划必须在 `BeginAppUploadBatch.files_to_upload` 声明实际文件名，再逐文件 begin/transfer/commit，不保留空声明别名。回归：`SteamCloudPathMapperTest`、`CloudSyncSafetyTest`（`tools/android/gradle-with-s2-env.sh testMonoReleaseUnitTest`）。
+- **上传核对**：清单须区分缺省 `path_prefix_index` 和显式 0，删除、遗忘和增量记录不能证明已同步。重复请求带块照常传输提交；无块不重发，按新清单核对路径、明确的原始大小和 SHA-1。批次完成后复核全部目标，未确认不得标为成功或推进基线。冲突首屏只展示相关档位，保留损坏警告、详情入口和覆盖前确认。回归：`SteamCloudUploadTest`、`SteamCloudPathMapperTest`、`CloudManagementTest`。
 - **Steam Cloud CM 与文件传输**：保留目录候选 → 成功缓存 → 默认端点，在 Steam 候选内复用 `SteamNetworkRoutes` 健康记录。DNS 预解析后经 `ServerRecord.createServer(host, port, WEB_SOCKET)` 分开传地址与端口；禁止用 JavaSteam 1.6.0 `createWebSocketServer(String)` 把 NAT64 `ff9b` 当端口。`last-websocket-cm-endpoint.txt` 保持 `[IPv6]:port` / `IPv4:port`，由 URI authority 解析。只对 Steam 授权文件主机做 DNS 择优、快速回退和受限重定向；禁止把文件链接、头、授权转发到工坊兼容访问或通用 depot 镜像。下载失败仅瞬时读取可重取授权；限长、解压与摘要校验后才发布。CM 断线不等于登录事务失败，上传批次开始后不重放。回归：`SteamCloudEndpointTest`、`SteamCloudHttpTest`、`CloudManagementTest`。
+
+- **完整应用数据备份与 Steam 加密登录**：`exportFullDataBackupZip` 跳过 `files/tmp` 中 CoreCLR 管道/套接字等非普通文件，并排除与本机 Keystore 绑定的 `shared_prefs/sts2_steam_auth.xml`（含 `.bak`）；恢复会替换应用数据或偏好设置目录时，剔除旧备份中的该文件并清对应的 `SharedPreferences` 缓存，避免卸载重装后旧密钥失效把加密存储堵死；仅恢复旧版 `files/` 时保留当前 Steam 登录。`SteamAuthStore` 暂时读不到加密存储时，`SteamAccountActivity` 保留「重置本机 Steam 登录数据」入口（复用 `SteamAuthStore.clear` 的显式清除不可读 prefs 路径），`EXTRA_ACCOUNT_IF_NEEDED` 入口、清单刷新和云同步操作均给出重置指引而非误走未登录分支。回归：`ZipImportTest`、`SteamAuthHealthTest`、`SteamSignInTest`、`CloudManagementTest`。
 
 ## 5. Steam 创意工坊、尖塔补给站与 NexusMods
 
@@ -96,6 +103,8 @@
   - 后台传输由 `dataSync` 前台服务持有（不把 Activity、令牌或冲突审批交给通知）；UGC 分块非计费网络默认 6、计费/未知默认 2（手动 1–8 优先），进程内共享 8 分块预算。元数据超时与大文件分开；CM 失败走公开 CDN 时不再逐项重连请求 code/key/token。导入成功即刻静默删 staging，每天最多一次清理残留 `downloads/`；下载管理按当前 MOD 根、工坊 ID、分支和安装身份选中，不能按标题或单独 ID 批删；默认只删记录，勾选才按事务删本地条目，清理缺失记录须后台重排除其他作用域/未解析路径/非空异常目录/已恢复文件。回归：`SteamWorkshopManagementTest`、`SteamWorkshopReadinessTest`、`SteamWorkshopDownloadQueueTest`、`WorkshopUnsignedManifestTest`、`ModImportSafetyTest`。
 - **尖塔补给站（`SpireSupplyStationClient`）**：
   - 开关 `sts2_steam_workshop.supply_station_enabled`（默认 `false`，非 `settings.save`/C# 协议），排队时锁定下载源和分支推断结果。
+  - 授权刷新后以新描述的节点和主机凭证为准，旧节点全部撤销也能重选；每轮有限次刷新，内容身份变化立即拒绝。站点 401/403 处理、跨主机凭证隔离与站点请求超时不得改动普通 Steam 下载策略。回归：`SpireSupplyStationClientTest`、`SteamCdnTransportTest`。
+  - 下载失败时区分 Steam 检查、补给站请求阶段和本地导入；站点失败摘要写入任务 `download.log`。重试行、最终提示和日志均不能拼接原始网络异常、响应或签名链接。回归：`WorkshopDownloadFailureTest`、`SteamWorkshopManagementTest`、`SteamWorkshopTransferServiceTest`。
   - 用 `/api/workshop/versions` 的 `MATCH` 候选支持询问；条目未启用多分支匹配（`enabled=false`）时回退提供 `public`/`public-beta` 默认分支选项并记录 `fallbackReason`（`enabled=true` 但无 `MATCH` 不回退）；用 `gameBranch` 请求 descriptor/CDN 授权，拒绝分支或 manifest 不符的响应，不回退未验证默认内容或 Steam。
   - **禁止**读 Steam refresh token 或先走 CM 分支解析；复用 `UgcWorkshopDownloader.downloadAuthorized` 与现有导入流程。新记录用实际分支和 `resolution_source=spire_supply_station`（`supply-station-default` 只留给旧记录）。仅 Steam 授权失败才提示开启站点（普通网络/权限失败不提示）；关于图标保留在开关左侧含说明/鸣谢/版权/外链；浏览/前置/更新元数据仍用 Steam，前置失败须显式确认才可只下当前项；凭证不写日志/metadata。回归：`SpireSupplyStationClientTest`、`SteamWorkshopDownloadQueueTest`。
 - **工坊性能与图片取消护栏**：

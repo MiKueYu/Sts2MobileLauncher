@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.godot.game.CloudSaveSession.Provider;
+import com.godot.game.steam.auth.SteamAuthStore;
 import com.godot.game.steam.cloud.Sts2SteamCloudSyncManager;
 import com.godot.game.webdav.WebDavSyncManager;
 
@@ -17,6 +18,8 @@ import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeoutException;
 
+import top.apricityx.workshop.steam.protocol.SteamAuthenticationException;
+
 /** Coalesce failed actions by destination and direction. Never persist an approval, URL or credentials. */
 final class CloudSyncQueue {
 	enum Action {
@@ -27,7 +30,8 @@ final class CloudSyncQueue {
 
 	enum Failure {
 		NETWORK(R.string.cloud_network_error), TIMEOUT(R.string.cloud_timeout), AUTH(R.string.cloud_credentials),
-		CONFLICT(R.string.cloud_conflicts), CHANGED(R.string.cloud_changed), OTHER(R.string.cloud_failed);
+		CONFLICT(R.string.cloud_conflicts), CHANGED(R.string.cloud_changed), UNVERIFIED(R.string.cloud_upload_unverified),
+		OTHER(R.string.cloud_failed);
 		final int label;
 		Failure(int label) { this.label = label; }
 		boolean transientNetwork() { return this == NETWORK || this == TIMEOUT; }
@@ -36,9 +40,17 @@ final class CloudSyncQueue {
 			for (int depth = 0; error != null && depth < 12; depth++, error = error.getCause()) {
 				if (error instanceof Sts2SteamCloudSyncManager.CloudConflictException || error instanceof WebDavSyncManager.CloudConflictException) return CONFLICT;
 				if (error instanceof CloudSaveSession.Changed) return CHANGED;
+				if (error instanceof Sts2SteamCloudSyncManager.UnverifiedUpload) return UNVERIFIED;
+				if (error instanceof SteamAuthenticationException auth) {
+					if (SteamAuthStore.isTokenRejection(auth.getResultCode())) return AUTH;
+					return switch (auth.getResultCode()) {
+						case 16 -> TIMEOUT;
+						case 3, 35, 38 -> NETWORK;
+						default -> OTHER;
+					};
+				}
 				String message = String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT);
-				if (message.contains("http 401") || message.contains("http 403") || message.contains("invalidpassword")
-					|| message.contains("accessdenied") || message.contains("logon failed: expired")) return AUTH;
+				if (message.contains("http 401") || message.contains("http 403") || message.contains("accessdenied")) return AUTH;
 				if (error instanceof SocketTimeoutException || error instanceof TimeoutException || message.contains("timed out")) return TIMEOUT;
 				if (error instanceof SocketException || error instanceof UnknownHostException || lostSession(message)
 					|| message.contains("steam websocket cm") || message.contains("no websocket cm candidate")
@@ -52,6 +64,7 @@ final class CloudSyncQueue {
 		static boolean reconnect(Throwable error) {
 			for (int depth = 0; error != null && depth < 12; depth++, error = error.getCause()) {
 				if (error instanceof CancellationException || error instanceof InterruptedException || error instanceof InterruptedIOException) return false;
+				if (error instanceof SteamAuthenticationException auth) return classify(auth) == NETWORK;
 				if (lostSession(String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT))) return true;
 			}
 			return false;
@@ -67,11 +80,13 @@ final class CloudSyncQueue {
 
 	static final class Result {
 		final CloudSaveSession session;
+		final Action action;
 		final String message;
 		final Exception error;
 
-		Result(CloudSaveSession session, String message, Exception error) {
+		Result(CloudSaveSession session, Action action, String message, Exception error) {
 			this.session = session;
+			this.action = action;
 			this.message = message;
 			this.error = error;
 		}
@@ -150,7 +165,7 @@ final class CloudSyncQueue {
 			CloudSaveSession.Review approval, String requiredKey, Progress progress) {
 		CloudSaveSession session = new CloudSaveSession(context, provider);
 		if (requiredKey != null && !requiredKey.equals(session.queueKey)) {
-			return new Result(session, context.getString(R.string.cloud_changed), session.changed());
+			return new Result(session, action, context.getString(R.string.cloud_changed), session.changed());
 		}
 		session.approval = approval;
 		session.interactive = true;
@@ -160,8 +175,8 @@ final class CloudSyncQueue {
 	private Result perform(Action action, boolean force, boolean cleanExit, Progress progress) {
 		Context context = session.context;
 		if (!session.configured) {
-			String message = context.getString(session.provider == Provider.STEAM ? R.string.steam_not_logged_in : R.string.webdav_not_configured);
-			return new Result(session, message, new IllegalStateException(message));
+			String message = session.provider == Provider.STEAM ? session.steam.statusDetail(context) : context.getString(R.string.webdav_not_configured);
+			return new Result(session, action, message, new IllegalStateException(message));
 		}
 		try {
 			String result;
@@ -184,13 +199,13 @@ final class CloudSyncQueue {
 				};
 			}
 			record(action, null, false);
-			return new Result(session, result, null);
+			return new Result(session, action, result, null);
 		} catch (Exception failure) {
 			Failure kind = Failure.classify(failure);
 			record(action, kind, cleanExit);
 			String reason = context.getString(kind.label);
-			if (kind == Failure.OTHER && failure.getMessage() != null) reason += ": " + failure.getMessage();
-			return new Result(session, session.provider.label + " · " + reason, failure);
+			if (kind == Failure.OTHER && failure.getMessage() != null) reason = failure.getMessage();
+			return new Result(session, action, session.provider.label + " · " + reason, failure);
 		}
 	}
 
@@ -207,7 +222,8 @@ final class CloudSyncQueue {
 		List<Result> results = new ArrayList<>();
 		for (Provider provider : Provider.values()) {
 			CloudSaveSession session = new CloudSaveSession(context, provider);
-			if (!session.configured || !session.autoUpload) continue;
+			if (!session.autoUpload) continue;
+			if (!session.configured && (session.steam == null || (!session.steam.canVerify() && !session.steam.storageUnavailable))) continue;
 			CloudSyncQueue queue = new CloudSyncQueue(session);
 			if (retry && !queue.claim()) continue;
 			progress.update(-1, provider.label);

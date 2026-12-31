@@ -30,7 +30,11 @@
 
 使用自编引擎的 Android 版会在 PowerVR 设备上自动跳过有问题的 OpenGL ES 粒子程序缓存，避免第二次启动或再次进入战斗时读取旧程序导致闪退。粒子效果保留，无需清数据或手动关缓存。
 
+使用自编引擎的 Android 版除 [Godot 并发释放修复](https://github.com/godotengine/godot/pull/118678) 外，也处理了托管资源交接、[资源包无法打开](https://github.com/godotengine/godot/pull/113150)、恢复游戏窗口和启动时手柄重连的问题。[新版播放桥](doc/build/building-and-packaging.md#fmod-16k) 处理音频读取中断和[音频库缺失](https://github.com/utopia-rise/fmod-gdextension/commit/a3ca50585d8ce44752adb4f05ef9b53de9ed3fde)。这些修复需要更新 APK，单独更新兼容包不生效，无需调整音频设置。
+
 配合新版兼容包，CoreCLR 和自编 Mono 的「战斗代码预热」都会优先准备首回合、当前牌组和新入手的牌，分别学习实战中漏掉的方法，供下次启动使用。启动及单人战斗黑屏可能略长，换取更少的首次出牌停顿；不模拟出牌。见[预热范围和等待上限](doc/runtime/compat-pack-loading-flow.md#performance-preloading)。
+
+若系统资源不足，无法启动全部预热线程，游戏会改用一个线程或停止本次预热，未预热的代码仍会按需编译。这不能排除游戏期间因其他原因耗尽内存的可能。
 
 「底层优化」也会利用奖励列表和转场提前准备卡面，单人卡组选牌按帧准备，保留原版确认、取消与重抽。仅在匹配的游戏版本和卡牌界面启用。
 
@@ -71,9 +75,13 @@
 
 在 **设置 → 存档 → 存档对比与待处理同步** 中，分别点选 Steam Cloud 和 WebDAV，可只读对比三方各档位的当前对局、累计进度和已记录版本。两个服务失败后可分别重试；仅全自动模式下干净退出、尚未开始写入就断网且本地存档未变的上传，可在启动器联网后自动重试一次。Steam 私人存档只走其授权的文件服务器，不走工坊兼容访问线路。**存档时间线** 支持恢复前检查与对比、收藏手动快照和锁定重要快照，已保护的快照不计入滚动上限。
 
+遇到冲突时，先对比手机和云端的进度与时间，点 **冲突详情** 查看文件和完整档位信息。选择保留哪一端后，还需要确认一次，操作会影响当前配置的所有可同步档位。Steam 报告重复上传时，启动器会核对云端副本；无法确认时保留待处理记录，不自动覆盖或重复上传。
+
 已同步的对局在本机结束后，如果同档位的本地历史记录能确认对局结果，普通拉取 Steam Cloud 或 WebDAV 存档时会跳过云端未变的该局存档及其备份，不会删除云端副本。首次同步或云端内容变化时仍按原规则处理；发生冲突时明确选择保留云端，仍可恢复云端副本。
 
 Steam Cloud 与 WebDAV 会分别同步普通存档（`profile1–3/saves`）和 MOD 存档（`modded/profile1–3/saves`），以及各自的 `profile.save` 档位选择文件，不自动合并。PC 即使只装纯 UI／快速重开 MOD，也可能使用 MOD 存档目录。手机不使用 MOD 时，先备份两套存档，再视情况显式使用 **附加设置 → MOD存档转移 → MOD存档 → 普通存档**；此操作会覆盖目标档位，不能转换含 MOD 专属内容的存档。详见[存档路径映射](doc/plan/steam/steam-login-download-cloud-plan.md#102-本地路径映射)。
+
+闪退后请尽快重新打开启动器，**先别再进游戏**，点 **查看日志 → 一键打包最新**。Android 11 及以上会一并打包最近 24 小时内、上次启动游戏之后的最新异常退出报告（如有）。在“崩溃报告”中还可单独查看或分享最近 7 天内最多 5 份报告，包含系统退出原因、设备与启动配置、内存统计和可用的调用栈。Android 12 起可读取原生崩溃栈，系统可能已将其清理。关闭日志可停用收集。报告仅保存在本机，除非主动分享或使用日志助手。
 
 在**查看日志 → 右上角日志助手**配置支持工具调用的 OpenAI 兼容服务，就可以直接问“上次启动游戏崩溃是什么原因？”。助手会从当前及历史日志中查找文件、搜索关键词、按行读取证据，不用选文件或等待日志停止写入。回复以 Markdown 流式显示，可随时停止、追问。问题和查到的片段会发送给所配置的服务；[使用说明](doc/architecture/project-structure.md#31-日志分析模块)。
 
@@ -117,6 +125,8 @@ Steam Cloud 与 WebDAV 会分别同步普通存档（`profile1–3/saves`）和 
 
 本项目的诞生离不开开源社区的探索，特别感谢以下项目的启发与代码参考：
 
+- **[ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core)**
+  用于在本机生成 Steam 登录二维码。认证流程参考 [SteamTracking](https://github.com/SteamTracking/Protobufs)、[SteamKit](https://github.com/SteamRE/SteamKit) 和 [steam-session](https://github.com/DoctorMcKay/node-steam-session)。
 - **[StS2-Launcher_Mod_Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager)**
   提供了底层的 Godot/Mono 运行时剥离思路、Android 兼容补丁加载顺序以及部分构建脚本的设计参考。
 - **[SlayTheAmethystModded](https://github.com/ModinMobileSTS/SlayTheAmethystModded)**
@@ -143,7 +153,9 @@ Steam Cloud 与 WebDAV 会分别同步普通存档（`profile1–3/saves`）和 
    当前默认的 release 构建选项中**保留了 `debuggable=true`**（为了便于发生崩溃时抓取日志排查）。这意味着任何连接到您的手机并获得 `ADB` 权限的电脑或恶意软件，都能提取此应用的数据（包含加密保存的 Steam 凭据）。**请绝对不要将手机的 ADB 调试权限授予不可信的电脑或第三方应用市场。**
 2. **Steam 账号安全：**
    - 本应用**绝不会**将您的 Steam 账号密码上传至任何第三方服务器。密码和本次登录输入的 Steam Guard 动态码只在内存中使用，不写入磁盘、Android service Intent 或日志。
-   - Steam 接受初始凭据请求后，启动器只会临时加密保存一个短期认证 transaction handle，用于中断后恢复；handle 会自动过期，只包含 Steam 路由与状态信息，不包含密码或本次动态码。
+   - 首页「登录 Steam」提供**账号密码登录**（填账号名，不是昵称）和**扫码登录**（用另一台设备上的 Steam 手机令牌扫码）。请勿分享二维码，设备或地点不符时不要批准。收不到推送时，可改用 Steam 提供的其他验证方式，倒计时不会重置。
+   - 待确认的登录请求（扫码时含当前二维码信息）仅在本机临时加密保存，默认 4 分钟有效。提交后若响应丢失，启动器不会自动重复提交密码或动态码。从下载页登录后，核对原选择再点「继续下载」。
+   - 已保存账号不代表网络畅通。Steam 中心和创意工坊里的「验证令牌」都会联网检查，断网不会退出账号。反馈问题可使用「复制登录诊断」，不要发送账号、验证码或登录二维码截图。
    - `Refresh Token` 通过 Android 的 `EncryptedSharedPreferences` 加密保存在本地。
    - 手机 App 确认出现后会立即开始轮询。您可以正常切到 Steam App 批准后再返回，不需要把启动器挂小窗或分屏；认证前台服务会尽量保持事务并在 Steam CM 断线后恢复，取消或过期则清理待处理事务。
    - **强烈建议：** 只使用从可信源码自行编译或可信渠道获取的 APK 登录 Steam。

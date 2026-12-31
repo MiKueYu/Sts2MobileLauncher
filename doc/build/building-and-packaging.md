@@ -175,6 +175,7 @@ STS2_NATIVE_MODE=full tools/package/build_importer_apk.sh
 `godot` 模式仅替换引擎，`full` 另替换 Mono 和四个配套组件。`template`（默认）重跑同步即恢复原模板。三者均复用相同的 Java 输入适配、兼容包选择、BCL 和图形设置。用 `adb install -r dist/sts2-re-perf-template.apk` 回滚，不清数据或卸载主应用。**不要**同时启用 `MONO_MEMORY_STATS_FIX=1`。只用可信本机构建目录；配方与库的 SHA-256 用于发现陈旧或混用产物，不是远端签名。原生构建接受对应干净版本或与当前补丁序列前缀一致的源码；若有其他改动，请另备干净源码。输出不入库。
 
 - 性能工作树同步时会校验 debug/release 的 GLThread、VkRenderer 与 GodotLib，并在 staged AAR 的渲染回调和交换返回处接入[可选性能记录](adb-automation-debugging.md#performance-recording)。`template` 不引入自编引擎的 JNI 依赖；更改 `PatchGodotSwap.java` 后使用 `godot/full` 时应先重跑 `build-godot.sh` 更新配套构建。
+- 自编 Android 引擎在挂载普通 PCK 时批量读目录，减少主线程往返。开启日志后，配置下的 `android-launch.log` 和 logcat `Sts2Startup` 可见 `godot_initialize`、`godot_setup`、`godot_setup2` 的开始和 `elapsed_us`；`pck_mount` 与 `project_config` 已计入 `godot_setup`。这不需要开启性能记录，切换托管运行时也不影响采集。
 - Godot `f62fdbde15035c5576dad93e586201f4d41ef0cb`，按固定 SHA 获取 Swappy。自编版本在 release AAR 内同时替换引擎、加入许可和匹配的 GLThread 回调。输入适配之后检查 `GodotLib` 与 `GLThread` 的 SHA 和唯一 swap 调用点，保留原 swap 结果和上下文丢失处理。不单拷 `.so`，不改参考 AAR、C++ 运行库或原插件。GLES 3.1 及以上复用画布顶点布局，3.0 仍逐批指定指针；缓存只在当前绘制批次范围内有效，繁忙缓冲区可换存储，可能增加瞬时显存。既不降渲染分辨率也不删特效。普通游戏节点缓存缺失的通知处理器，保留销毁回调。Mono 直接打开启动器已准备的程序集文件；更新改用临时文件原子替换，避免截断旧映射。
 - GLES 普通限帧循环在上次交换成功后，先提交本帧再等待剩余时间，交换本身已耗完预算就不再等。首帧、低功耗循环、无上限和 Vulkan 仍走引擎原路径。若要单独对照限帧顺序，冷启动前 `adb shell setprop debug.sts2.pre_swap 1`，结束后 `adb shell setprop debug.sts2.pre_swap 0` 并重启测试进程。只在允许设置该调试属性的设备上使用。
 - `full` 需要带专用预热和资源回收入口的 Mono 及四个配套组件，除这两个入口外所有导出仍须与参考集合一致。只接受已匹配的本地源码配方。实测须核对启动日志、触摸唤醒、切后台、场景重载、回放、完整 GC 和 MOD 兼容；回退 `template` 保留本轮相同的托管兼容层，不等同于回退整个版本。对照进局停顿时同时检查首次打开局内设置的延迟。
@@ -395,7 +396,7 @@ Android ARM64 的 FMOD 2.03.06 三件套和原始插件 AAR 来自 Utopia-rise `
 <a id="fmod-16k"></a>
 #### 4.4.1 Android ARM64 16 KiB 构建
 
-新版播放桥在锁定版本的 Godot 扩展上应用 `fmod-audible.patch`，使用 `fmod-profile.json` 裁剪编译依赖。`dual` 构建优先选择已准备好的整套播放桥；显式指定目录始终优先。未准备时仍支持上游输入。
+新版播放桥在锁定版本的 Godot 扩展上依次应用 `fmod-audible.patch` 和 `fmod-io.patch`，使用 `fmod-profile.json` 裁剪编译依赖。曾准备旧版播放桥的工作区也须重跑下面的构建命令，才会包含异步取消、停机及文件打开失败修复。两个 FMOD 引擎库不变。
 
 Steam 本体和创意工坊的 `libworkshop_zstd.so` 静态链接 Prefab 1.5.2，不再打包 `libzstd.so`。**只改 zstd 不能消除系统兼容性告警**。默认保留上游 4 KiB 桥并提示；要构建 16 KiB 版本，先按 §4.4 准备原始输入，再单独重编一次桥。不改原始文件、引擎库、Java AAR 或游戏 Bank。
 
@@ -410,13 +411,13 @@ git clone --single-branch -b 2.03-UE5.5 --no-checkout \
 tools/android/native/build-fmod.sh .agent/reference-repos/fmod-gdextension-6.1.0 .agent/reference-repos/fmod-ue-203
 ```
 
-完成后 `dual` 构建自动选用 `local-inputs/fmod-16k/playback/arm64`（未配置覆盖目录时）。也可在 `.env` 或打包命令指定 `STS2_FMOD_ANDROID_LIBS_DIR=local-inputs/fmod-16k/playback/arm64`，或在 `local.properties` 设置 `runtime.fmod_android_libs_dir`。不修改 `STS2_FMOD_PLUGIN_AAR`。若需回滚，显式指向原来的 `local-inputs/fmod-16k/arm64` 或 AAR 旁的 `arm64/` 后完整打包。三种桥均由 `verify-libs.py` 核对输入和打包后摘要，不能传入自定义摘要。准备目录残缺时报错，不回落到其他桥。
+完成后 `dual` 优先选择 `local-inputs/fmod-16k/playback-io/arm64`。未准备新版时沿用已准备的 `playback/arm64`，否则使用 AAR 旁的 `arm64/`。显式 `STS2_FMOD_ANDROID_LIBS_DIR` 或 `runtime.fmod_android_libs_dir` 优先，不修改 `STS2_FMOD_PLUGIN_AAR`。旧输入不覆盖；如需回滚，显式选择旧目录后重新打包。所有版本均由 `verify-libs.py` 核对输入和 APK 内摘要，不能传入自定义摘要。准备目录残缺时报错，不回落到其他桥。
 
 ```bash
 tools/package/build_importer_apk.sh
 # 严格验收：指定新版播放桥，打包输入与 APK 内版本必须匹配。直装版替换最后一个路径。
 source tools/android/env-from-s2.sh
-python3 tools/android/native/verify-libs.py local-inputs/fmod-16k/playback/arm64 --apk dist/sts2-re-importer.apk
+python3 tools/android/native/verify-libs.py local-inputs/fmod-16k/playback-io/arm64 --apk dist/sts2-re-importer.apk
 ```
 
 导入版与直装版在覆盖稳定 APK 之前，检查 ARM64 各 `.so` 的 LOAD 对齐、RELRO 尾页、FMOD release 依赖和入口、JNI 入口、残留 zstd 共享库及依赖，并用 Build Tools 35 的 `zipalign -c -P 16 4` 检查 ZIP 布局。打包脚本仅为明确匹配上游原版的桥保留 4 KiB 例外。产物检查不等于设备兼容性：发布前在 4 KiB、16 KiB 设备分别验证冷启动、音频播放及后台恢复、Steam 本体和创意工坊 VZstd 下载。
@@ -499,7 +500,7 @@ android/assets/compat_packs/sts2-android-compat.zip
 android/assets/compat_packs/sts2-android-offline-bootstrap.zip
 ```
 
-默认 `COMPAT_PACK_BUILD_MODE=release`。启动器 `v0.1.16-fix` 从 [官方 Release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.4) 验签后原样内置 `sts2-android-compat.zip`，固定为 `v0.8.4`（schema 2 full family，revision 804，12 个 target，支持 CoreCLR 和 Mono）。启动器 v0.1.16 内置 v0.8.2，可在“版本 → 兼容包 → 在线更新”安装新版兼容包；完整的手柄修复还需要更新 APK。`matrix` 本地模式生成相同结构的开发包：
+默认 `COMPAT_PACK_BUILD_MODE=release`。当前构建从 [官方 Release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.5) 验签后原样内置 `sts2-android-compat.zip`，固定为 `v0.8.5`（schema 2 full family，revision 805，12 个 target，支持 CoreCLR 和 Mono）。已发布的启动器 v0.1.16-fix 内置 v0.8.4，v0.1.16 内置 v0.8.2，均可在“版本 → 兼容包 → 在线更新”安装 v0.8.5；完整的手柄修复仍需 v0.1.16-fix 或更新的 APK。`matrix` 本地模式生成相同结构的开发包：
 
 ```text
 android/assets/compat_packs/sts2-android-compat.zip
@@ -621,7 +622,7 @@ python3 port-mod/tools/test-compat-release-signing.py
 
 ```bash
 port-mod/tools/publish-compat-release.sh \
-  --tag v0.8.4 --version 0.8.4 --revision 804 \
+  --tag v0.8.5 --version 0.8.5 --revision 805 \
   --min-launcher-version-code 115 --min-launcher-version-name v0.1.13 \
   --notes-file /path/to/release-notes.md
 ```

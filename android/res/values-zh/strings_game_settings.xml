@@ -96,7 +96,7 @@
     <string name="workshop_supply_station_copyright_body">MOD 内容及署名归各自原作者所有，网站名称、页面与程序权利归其权利人所有。Steam / Valve 与 Mega Crit 的名称及商标归各自所有者所有；本启动器与第三方站点不代表官方授权或关联。\n\n此功能不提供游戏本体，不授予游戏或 MOD 的使用许可，也不保证文件安全或版本兼容性。请遵守 Steam、站点用户协议及原作者授权，保留署名，不绕过访问限制，不将内容用于未经授权的分发或销售。完整声明及权利人联系方式请查看站点链接。</string>
     <string name="workshop_supply_station_visit">访问尖塔补给站</string>
     <string name="workshop_supply_station_terms">用户协议</string>
-    <string name="workshop_supply_station_failure">尖塔补给站下载失败：%1$s\n\n请稍后重试，或关闭“使用尖塔补给站下载”后尝试 Steam 下载。此错误不代表需要向站点登录 Steam。</string>
+    <string name="workshop_supply_station_failure">尖塔补给站下载失败（工坊 #%2$s）\n%1$s\n\n请稍后重试。若要改用 Steam，请关闭“使用尖塔补给站下载”，再从条目详情页重新下载。请勿在补给站输入 Steam 账号密码。</string>
     <string name="workshop_supply_station_auth_hint">没有 Steam 账号，或当前账号未购买游戏时，也可以在“创意工坊 → 设置”开启“使用尖塔补给站下载”，尝试通过 apricityx 的第三方服务匿名下载。部分条目仍可能不可用，请先阅读开关左侧“关于”中的说明和版权声明。</string>
     <string name="workshop_supply_station_prerequisites_title">前置 MOD 检查未完成</string>
     <string name="workshop_prerequisites_retry">未能从 Steam 确认完整的前置列表。请检查网络或开启创意工坊兼容访问后重试。</string>
@@ -152,6 +152,7 @@
     <string name="workshop_download_progress_title">创意工坊下载</string>
     <string name="workshop_import_progress_title">创意工坊导入</string>
     <string name="workshop_import_done">已导入创意工坊 MOD：%1$s</string>
+    <string name="workshop_import_failed">下载已完成，本地 MOD 导入失败。</string>
     <string name="workshop_download_login_hint">Steam 下载授权失败，该内容可能需要登录购买过游戏的 Steam 账号才能下载。</string>
     <string name="workshop_download_network_hint">请检查网络连接情况或开启 Steam 加速器。</string>
     <string name="workshop_download_missing_directory">创意工坊下载目录不存在。</string>
@@ -167,7 +168,7 @@
     <string name="workshop_update_unknown">尚未检查。</string>
     <string name="workshop_update_available">发现更新 · 远端更新于 %1$s</string>
     <string name="workshop_update_current">已是最新 · 检查于 %1$s</string>
-    <string name="workshop_update_failed">检查更新失败：%1$s</string>
+    <string name="workshop_update_failed">Steam 更新检查失败：%1$s</string>
     <string name="workshop_update_missing_detail">Steam 详情接口没有返回这个条目。</string>
     <string name="workshop_update_summary">创意工坊更新检查：%1$d 个可更新，%2$d 个已最新，%3$d 个失败。</string>
     <string name="workshop_menu">菜单</string>
@@ -452,7 +453,7 @@
     <string name="log_level_info_option">普通（Info）</string>
     <string name="log_level_debug_option">Debug</string>
     <string name="log_level_very_debug_option">Very Debug</string>
-    <string name="log_level_info">关闭会完全禁用 godot.log 和 sts2.log。Debug 和 Very Debug 会产生大量日志，可能影响性能。所选等级会在下次启动游戏时生效。</string>
+    <string name="log_level_info">关闭后不再生成 godot.log、sts2.log 和 Android 退出报告。Debug 和 Very Debug 会产生大量日志，可能影响性能。所选等级会在下次启动游戏时生效。</string>
     <string name="view_logs">查看日志</string>
     <string name="section_files">文件</string>
     <string name="view_files">文件浏览器</string>
@@ -578,6 +579,13 @@
     <string name="text_editor_status_loading">正在读取…</string>
     <string name="text_editor_status_saving">正在保存…</string>
     <string name="text_editor_status_unsaved">未保存</string>
+    <string name="anr_title">应用无响应</string>
+    <string name="anr_startup_title">游戏启动时无响应</string>
+    <string name="anr_view">查看 ANR 报告</string>
+    <string name="anr_missing_trace">暂无线程堆栈</string>
+    <string name="anr_export">导出日志</string>
+    <string name="anr_share">分享日志</string>
+    <string name="anr_launcher">返回启动器</string>
     <string name="log_viewer_title">日志</string>
     <string name="log_viewer_subtitle">按时间排序选择日志</string>
     <string name="log_viewer_hint">打开、筛选并分享生成的日志文件。</string>
@@ -598,7 +606,7 @@
     <string name="log_viewer_filter_crash">崩溃报告 %1$d</string>
     <string name="log_viewer_filter_harmony">Harmony</string>
     <string name="log_viewer_filter_console">控制台</string>
-    <string name="log_viewer_crash_banner">上次启动发生崩溃：%1$s</string>
+    <string name="log_viewer_crash_banner">最近的崩溃或退出报告：%1$s</string>
     <string name="log_viewer_crash_banner_action">查看并分享</string>
     <string name="log_viewer_entry_icon">日志来源</string>
     <string name="log_viewer_action_select_all">全选</string>
@@ -760,6 +768,9 @@
     <string name="peripheral_input_section_subtitle">默认在触屏和外设之间自动切换。</string>
     <string name="peripheral_input_switch">外设操作（PC 模式）</string>
     <string name="peripheral_input_hint">下次启动使用原版键鼠和手柄操作，触屏不再切回触控模式。暂停触控辅助、悬浮键鼠和键盘自动弹出，关闭后恢复原设置。游戏内需支持此模式的完整兼容包，v0.8.1 及离线包不支持。</string>
+    <string name="gamepad_swap_switch">交换手柄 A/B 和 X/Y</string>
+    <string name="gamepad_swap_hint">%1$s\n当游戏提示与手柄上的字母相反时开启。下次启动游戏生效。</string>
+    <string name="gamepad_swap_connect">请先连接手柄。每个手柄可单独设置。</string>
     <string name="welcome_done_title">准备就绪</string>
     <string name="welcome_done_subtitle">完成欢迎设置，进入新的附加设置主界面。</string>
     <string name="welcome_enter_settings">进入设置</string>
@@ -1011,18 +1022,19 @@
     <string name="local_save_snapshot_reason_snapshot">快照</string>
     <string name="full_data_backup_title">完整应用数据备份</string>
     <string name="full_data_backup_subtitle">导出完整数据。</string>
-    <string name="full_data_backup_info">会备份整个应用私有数据目录，包括游戏存档、游戏选项、附加设置偏好、已导入 MOD、MOD 方案、日志和其它私有文件。恢复时会用备份内容替换当前私有数据；完成后建议完全重启游戏。</string>
+    <string name="full_data_backup_info">会备份整个应用私有数据目录，包括游戏存档、游戏选项、附加设置偏好、已导入 MOD、MOD 方案、日志和其它私有文件。Steam 登录凭据与设备绑定，永远不会包含在备份中。恢复时会用备份内容替换当前私有数据；恢复后需要重新登录 Steam，并完全重启游戏。</string>
     <string name="full_data_backup_size_format">私有数据：%1$s · MOD 清单：%2$d</string>
     <string name="full_data_backup_calculating">私有数据：计算中…</string>
     <string name="full_data_backup_export">导出</string>
     <string name="full_data_backup_import">恢复完整备份</string>
     <string name="full_data_backup_import_confirm_title">恢复完整应用数据？</string>
-    <string name="full_data_backup_import_confirm_message">这会用所选备份替换当前应用私有数据，包括存档、选项、附加设置偏好和 MOD。当前私有数据可能被覆盖或删除。是否继续？</string>
+    <string name="full_data_backup_import_confirm_message">这会用所选备份替换当前应用私有数据，包括存档、选项、附加设置偏好和 MOD。Steam 登录凭据不会包含在备份中，恢复后需要重新登录 Steam。当前私有数据可能被覆盖或删除。是否继续？</string>
     <string name="full_data_backup_invalid_archive">所选文件不是有效的完整应用数据备份。</string>
     <string name="status_busy_export_full_data_backup">正在导出完整数据备份…</string>
     <string name="status_busy_import_full_data_backup">正在恢复完整数据备份…</string>
     <string name="status_export_full_data_backup_done">完整数据备份导出完成。</string>
-    <string name="status_import_full_data_backup_done">完整数据备份恢复完成，请完全重启游戏后生效。</string>
+    <string name="status_import_full_data_backup_done">完整数据备份恢复完成。Steam 登录数据不会随备份恢复，请重新登录 Steam 后再完全重启游戏。</string>
+***
     <string name="settings_input_subtitle">触屏与手柄行为。</string>
     <string name="settings_input_info">上方预设只切换三个核心触屏选项，下方仍可单独调整。</string>
     <string name="settings_input_details_title">触控细节</string>
@@ -1452,7 +1464,7 @@
     <string name="steam_account_status_title">Steam 账号</string>
     <string name="steam_account_status_subtitle">登录只用于你自己的 Steam 游戏下载和 Steam 云存档同步。</string>
     <string name="steam_account_safety_notice_title">Steam 账号安全提示</string>
-    <string name="steam_account_safety_notice_message">• 本应用&lt;b&gt;不会上传任何 Steam 账号信息&lt;/b&gt;，仅在本地保存&lt;i&gt;refresh token&lt;/i&gt;。&lt;br/&gt;&lt;br/&gt;• 请只在从&lt;u&gt;可信来源&lt;/u&gt;下载的本应用中输入 Steam 账号信息，确保账号安全。&lt;br/&gt;&lt;br/&gt;• 安装&lt;i&gt;未知 MOD&lt;/i&gt; 后，建议退出登录，避免潜在的恶意 MOD 读取本地 RT 并盗取账号的风险。&lt;br/&gt;&lt;br/&gt;• 使用&lt;b&gt;云存档&lt;/b&gt;时，建议&lt;u&gt;先进行备份&lt;/u&gt;，避免因为意外故障导致存档丢失。&lt;br/&gt;&lt;br/&gt;• 国内使用 Steam 相关服务可能需要开启&lt;i&gt;加速器&lt;/i&gt;。</string>
+    <string name="steam_account_safety_notice_message">• 只在来源可信的启动器中登录。登录信息直接发送给 Steam，启动器在本机加密保存会话，不保存密码和一次性验证码。&lt;br/&gt;&lt;br/&gt;• &lt;b&gt;不要分享登录二维码，不要批准陌生请求。&lt;/b&gt;请在 Steam 中核对设备和地点。&lt;br/&gt;&lt;br/&gt;• 安装不可信的 MOD 前请先退出登录，恶意代码可能读取本机登录凭据。&lt;br/&gt;&lt;br/&gt;• 同步云存档前请先备份。部分网络可能需要使用 Steam 加速器。</string>
     <string name="steam_account_safety_notice_wait_button">关闭(%1$d秒)</string>
     <string name="steam_account_safety_notice_ack_button">关闭</string>
     <string name="steam_account_safety_notice_open">安全说明</string>
@@ -1465,10 +1477,31 @@ SteamID64：%2$s
     <string name="steam_logout">退出登录</string>
     <string name="steam_logout_confirm_title">移除 Steam 凭据？</string>
     <string name="steam_logout_confirm_message">会从本应用删除已保存的 refresh token 和 Steam Guard 数据。本地游戏本体和存档会保留。</string>
+    <string name="steam_storage_reset_button">重置本机 Steam 登录数据</string>
+    <string name="steam_storage_reset_confirm_title">重置本机 Steam 登录数据？</string>
+    <string name="steam_storage_reset_confirm_message">会删除本机旧版加密的 Steam 登录数据，让新的登录信息可以重新保存。存档、游戏本体和 MOD 不受影响；重置后需要重新登录 Steam。</string>
+    <string name="steam_storage_reset_done">本机 Steam 登录数据已重置，现在可以重新登录了。</string>
     <string name="steam_logged_out">Steam 账号已移除。</string>
     <string name="steam_username_hint">Steam 账号名</string>
     <string name="steam_password_hint">Steam 密码</string>
-    <string name="steam_login_message">密码只用于创建本次登录请求，绝不会保存。等待 Steam Guard 时只会临时加密保存可恢复请求句柄；成功、取消或过期后会立即删除。</string>
+    <string name="steam_login_message">直接向 Steam 登录。启动器不会保存密码和本次 Steam Guard 验证码。</string>
+    <string name="steam_signin_password">账号密码登录</string>
+    <string name="steam_signin_qr">扫码登录</string>
+    <string name="steam_signin_qr_instructions">用另一台设备上的 Steam 手机令牌扫码，在 Steam 中核对并确认。请勿分享此二维码。</string>
+    <string name="steam_signin_qr_notification">返回启动器查看登录二维码。</string>
+    <string name="steam_signin_account_hint">填写 Steam 登录账号名，不是个人资料昵称。</string>
+    <string name="steam_signin_enter_account">请输入 Steam 账号名。</string>
+    <string name="steam_signin_enter_password">请输入 Steam 密码。</string>
+    <string name="steam_signin_email_confirmation">请查收 Steam 确认邮件。核对是本人发起的请求后，打开邮件中的确认链接，再返回这里。</string>
+    <string name="steam_signin_not_accepted">Steam 未接受这次登录请求。请先在 Steam 中核对最近的登录活动，不要批准陌生请求或连续重试。</string>
+    <string name="steam_signin_uncertain">Steam 可能已收到请求，启动器未重复提交。请忽略迟到的确认提示，待网络稳定后重新登录。</string>
+    <string name="steam_signin_storage_failure">无法更新本机登录信息。请解锁设备、检查可用存储空间后重试。</string>
+    <string name="steam_signin_failed">Steam 登录失败。请检查网络后重试；如仍失败，可复制登录诊断反馈。</string>
+    <string name="steam_auth_copy_diagnostics">复制登录诊断</string>
+    <string name="steam_signin_no_report">暂无登录诊断。</string>
+    <string name="steam_signin_report_copied">已复制诊断，不含账号和登录凭据。</string>
+    <string name="steam_signin_continue">继续下载：%1$s</string>
+    <string name="steam_signin_account_changed">Steam 账号已变更，请核对当前账号后重新下载。</string>
     <string name="steam_status_logging_in">正在登录 Steam…</string>
     <string name="steam_status_verifying">正在验证 Steam refresh token…</string>
     <string name="steam_status_verified">Steam 令牌验证成功。SteamID64：%1$s</string>
@@ -1480,9 +1513,8 @@ SteamID64：%2$s
     <string name="steam_guard_email_code">请输入发送到 %1$s 的 Steam Guard 邮箱验证码。</string>
     <string name="steam_guard_email_code_retry">上一个邮箱验证码被拒绝，请输入发送到 %1$s 的新验证码。</string>
     <string name="steam_guard_confirmation_title">需要手机确认</string>
-    <string name="steam_guard_confirmation_message">登录请求已保存，并且已经开始轮询。请打开 Steam 批准；本应用会通过前台服务继续等待，返回后也能从已保存请求重新连接。</string>
+    <string name="steam_guard_confirmation_message">请在 Steam 中核对设备和地点，只批准本人发起的登录，再返回这里。切换应用时会继续等待。</string>
     <string name="steam_guard_confirmation_open_button">打开 Steam</string>
-    <string name="steam_guard_confirmation_wait_button">继续等待</string>
     <string name="steam_guard_cancel_login_button">取消登录</string>
     <string name="steam_status_auth_preparing">正在准备可恢复的 Steam 登录…</string>
     <string name="steam_status_auth_starting">正在创建 Steam 登录请求…</string>
@@ -1491,9 +1523,9 @@ SteamID64：%2$s
     <string name="steam_status_auth_reconnecting">Steam 连接发生变化，正在重连已保存的登录请求…</string>
     <string name="steam_status_auth_submitting_code">正在提交 Steam Guard 验证码…</string>
     <string name="steam_login_cancelled">Steam 登录已取消。</string>
-    <string name="steam_auth_open_steam_unavailable">未检测到 Steam 手机 App，请手动打开并批准这次登录。</string>
+    <string name="steam_auth_open_steam_unavailable">无法打开 Steam。请在其他设备上确认，或选择另一种可用的验证方式。</string>
     <string name="steam_auth_error_missing_credentials">可恢复请求创建前登录进程已停止，请重新输入账号密码。</string>
-    <string name="steam_auth_error_unsupported_challenge">Steam 返回了暂不支持的验证方式。请重试，并在可用时选择 Steam Guard 动态码。</string>
+    <string name="steam_auth_error_unsupported_challenge">暂不支持此验证方式，请检查 Steam 令牌设置或改用扫码登录。</string>
     <string name="steam_auth_notification_channel">Steam 登录</string>
     <string name="steam_auth_notification_title">Steam 登录进行中</string>
     <string name="steam_auth_notification_preparing">正在准备可恢复登录请求…</string>
@@ -1525,7 +1557,6 @@ SteamID64：%2$s
     <string name="steam_payload_branch_message">请输入要下载的 Steam 分支。除非知道准确 beta 分支名，否则使用 public。</string>
     <string name="steam_status_downloading_payload">正在从 Steam 下载 STS2 本体…</string>
     <string name="steam_operation_progress_title">Steam 操作进行中</string>
-    <string name="steam_operation_progress_hint">操作完成前请保持此页面打开。</string>
     <string name="steam_center_tab_download">游戏下载</string>
     <string name="steam_center_tab_cloud">云端存档</string>
     <string name="steam_center_tab_account">账号安全</string>
@@ -1630,16 +1661,10 @@ SteamID64：%2$s
     <string name="steam_cloud_force_push_confirm_title">强制把本地存档上传到 Steam Cloud？</string>
     <string name="steam_cloud_force_push_confirm_message">这可能覆盖较新的 Steam Cloud 文件；不会执行远端删除。请确认本地存档根就是你想保留的版本。</string>
     <string name="steam_cloud_conflict_title">Steam Cloud 冲突</string>
-    <string name="steam_cloud_conflict_message">有 %1$d 个文件自上次同步后在本地和 Steam Cloud 都发生了变化。\n\n冲突：%2$s\n\n你想保留哪一份？</string>
     <string name="steam_cloud_conflict_keep_local">保留本地（上传）</string>
     <string name="steam_cloud_conflict_keep_cloud">保留云端（下载）</string>
     <string name="steam_cloud_auto_pull_busy">启动前正在拉取 Steam Cloud 存档…</string>
     <string name="steam_cloud_auto_push_busy">干净退出后正在上传 Steam Cloud 存档…</string>
-    <string name="steam_cloud_launch_sync_failed_title">Steam Cloud 同步失败</string>
-    <string name="steam_cloud_launch_sync_failed_message">启动前拉取 Steam Cloud 失败：
-%1$s
-
-可以打开 Steam 中心处理、取消启动，或使用本地存档继续启动。</string>
     <string name="steam_cloud_open_center">Steam 中心</string>
     <string name="cloud_operation_progress_title">云存档操作进行中</string>
     <string name="webdav_cloud_title">WebDAV 云存档</string>
@@ -1685,13 +1710,10 @@ SteamID64：%2$s
     <string name="webdav_cloud_force_push_confirm_title">强制把本地存档上传到 WebDAV？</string>
     <string name="webdav_cloud_force_push_confirm_message">这可能覆盖较新的 WebDAV 文件；不会执行远端删除。请确认本地存档根就是你想保留的版本。</string>
     <string name="webdav_cloud_conflict_title">WebDAV 冲突</string>
-    <string name="webdav_cloud_conflict_message">有 %1$d 个文件自上次同步后在本地和 WebDAV 都发生了变化。\n\n冲突：%2$s\n\n你想保留哪一份？</string>
     <string name="webdav_cloud_conflict_keep_local">保留本地（上传）</string>
     <string name="webdav_cloud_conflict_keep_cloud">保留云端（下载）</string>
     <string name="webdav_cloud_auto_pull_busy">启动前正在拉取 WebDAV 存档…</string>
     <string name="webdav_cloud_auto_push_busy">干净退出后正在上传 WebDAV 存档…</string>
-    <string name="webdav_cloud_launch_sync_failed_title">WebDAV 同步失败</string>
-    <string name="webdav_cloud_launch_sync_failed_message">启动前拉取 WebDAV 失败：\n%1$s\n\n可以打开 WebDAV 中心处理、取消启动，或使用本地存档继续启动。</string>
     <string name="webdav_cloud_safety_hint">提示：如果你的 WebDAV 服务支持，请优先使用专用应用密码或令牌。未知 MOD 可能读取本地应用文件，请避免在此保存高价值账号凭据。</string>
     <string name="compat_online_title">官方兼容包</string>
     <string name="compat_online_open">在线更新</string>

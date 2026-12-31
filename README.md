@@ -28,6 +28,8 @@
 
 With a matching full pack, Power optimization also uses lighter shaders for recognized water, fire, attack, form and card effects. Ripples, impact flashes and Doom tints can look different. The menu stops blurring when clear, and the damage vignette stops drawing between hits. Shader compatibility is a separate setting. To compare with the original effects, turn off Power optimization and restart the game.
 
+The updated dual-runtime APK fixes a crash when Spine animations start while previous animation callbacks are being collected. Updating the compatibility pack alone cannot replace the native extension. The matching full pack also keeps the Necrobinder and Osty flames moving with Power optimization on.
+
 Power optimization also reduces particle density in waterfalls, sand, mist, combat bursts, character effects, events and menus. Some drifting sparks follow simpler paths. Card trails still fade out; effects tied to reward amounts, healing or completion signals keep their original controls.
 
 In supported unmodded games, Power optimization skips repeated updates to a stationary audio listener and unnecessary parameter lookups for simple sound effects. On Android 9 or later it can also reduce silent mixing at zero media volume on the built-in speaker. With the [playback bridge](doc/build/building-and-packaging.md#fmod-16k), normal playback skips a verified zero-gain EQ band and feeds bank data directly into the decoder's input buffer. Neither mode changes sampling, buffers, voice limits or update rate.
@@ -41,6 +43,10 @@ Optional [source-built Android engine and runtime](doc/build/building-and-packag
 On OpenGL ES, the matching local build prepares a shared particle program for treasure gold and related effects in v0.114.0 and v0.115.0. With GLES preparation and learning enabled, it can also prepare previously missed particle and canvas programs on the next launch. This can add startup work; [performance records](doc/build/adb-automation-debugging.md#performance-recording) distinguish compilation from loading a cached program.
 
 On PowerVR GPUs, source-built Android engines [skip the OpenGL ES transform feedback cache](https://github.com/godotengine/godot/pull/111329) to avoid crashes when reloading particle shaders. Effects remain enabled. No need to clear game data or change the cache setting.
+
+Source-built Android APKs include [Godot’s concurrent release fix](https://github.com/godotengine/godot/pull/118678) and protect managed resource handoffs, [unreadable packs](https://github.com/godotengine/godot/pull/113150), display recreation and controllers connecting during startup. The [updated playback bridge](doc/build/building-and-packaging.md#fmod-16k) handles interrupted reads and [missing sound banks](https://github.com/utopia-rise/fmod-gdextension/commit/a3ca50585d8ce44752adb4f05ef9b53de9ed3fde). These fixes require an APK update, not just a compatibility pack. No audio setting changes are needed.
+
+With a matching compatibility pack, combat code preparation uses one worker or stops for the session if Android cannot start all requested threads. Gameplay still compiles code on demand. This does not rule out memory exhaustion elsewhere.
 
 With a matching local compatibility pack and source-built runtime, performance records can also distinguish managed allocations, collection pauses and deferred native cleanup. [Compare GC settings on the same device](doc/build/adb-automation-debugging.md#gc-trials) before changing the nursery size; larger values can make an individual pause longer.
 
@@ -82,16 +88,22 @@ Expand **About → Contributors** to fetch the launcher and compatibility pack c
 
 **Steam Workshop:** Reopening a public list within five minutes can reuse its first page. Older lists (up to 24 hours) are marked as saved while refreshing. Starting or stopping a download updates its button in place without shifting neighboring cards or taking focus from them. Required MODs are checked against Steam and the current local installation. An incomplete check can be retried. Compatible Workshop access selects a route for public Steam pages, images and API calls, not the MOD download source. UGC defaults to six parallel chunks on unmetered connections and two on metered connections; manual settings take precedence. [Workshop settings](doc/modding/mod-and-compat-notes.md)
 
+**Spire Supply Station:** A download can continue when the station renews access and replaces the content servers for the same MOD version. If it fails, report the Workshop ID, stage and error shown. **Steam check failed** refers to the update lookup, not the download. Tap the status on the installed item for details.
+
 **Steam multiplayer (Android arm64, off by default):** Launcher v0.1.16 and [compatibility pack v0.8.2](doc/build/building-and-packaging.md#bionic-steam) support both local and Steam play. Select a launch profile and turn on **Settings → System → Original Steam multiplayer**. If components are missing or damaged, confirm the download from [GameNative](https://github.com/utkarshdalal/GameNative) or cancel and import `steam-androidarm64-20260709.tzst` locally. Sign in to Steam Center with an account that owns the game and authorize it for this profile. Restart the game to publish its Steam online/game activity, host or join a friend's lobby, and accept Steam lobby invitations while the game is running. The Android build has no desktop Steam overlay; an invite uses the game's original join flow. Turn the switch off and restart to restore local play. Other profiles keep their own settings. No Steam client files are bundled. The native client shares the game process with MODs: use trusted files only and back up saves. See [requirements and diagnostics](doc/runtime/compat-pack-loading-flow.md#bionic-steam).
 
 **Versions → Compatibility Packs → Online Updates** checks the project's [official compatibility releases](https://github.com/ModinMobileSTS/sts2-android-compat/releases) and lists signed versions you can install without updating the APK. When no installed full pack matches your game, the launch prompt can offer to download a verified official pack and continue. Checks never install updates on their own, and an older copy bundled with the APK cannot silently replace a newer installed pack. Online updates require a trusted release key in the APK and a signed release; local packs, ZIP import and the offline fallback still work without them.
 
-The first signed pack, [v0.8.0](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.0), is available for OTA testing. It requires a launcher build that trusts `sts2-compat-release-v1`; the pack release does not include a launcher APK.
+[Compatibility pack v0.8.5](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.5) fixes incorrect plural forms in card and relic text on CoreCLR and uncovered edges on Ancient event backgrounds at low Game Scale. If the device cannot start both combat warmup threads, the game now uses one or skips warmup. Exit the game, refresh **Online Updates**, install the pack and relaunch. No APK reinstall or game reimport is needed.
 
 **The core architecture consists of three layers:**
 1. **Android Launcher Shell (`android/`):** Handles game data importing, Steam login and game downloading, Steam Workshop public browsing, direct ID/URL opening, and download tracking with default compatible-access routing for networks where Steam Community/API or SteamPipe CDN direct connections time out, local save snapshots, Steam Cloud/WebDAV save syncing, and local file/MOD management. Once everything is ready, it boots up the Godot game process.
 The launcher utility pages use a compact dark Material 3 shell, including toolbars, dialogs, and bottom sheets. File Browser provides clickable breadcrumbs, a clipboard banner, name/time/size sorting, add/import actions, and readable contextual multi-select controls. Logs provides source/date filtering and a **Package latest** action that shares the newest live `godot.log` and `sts2.log`, excluding archives. File multi-selection offers share/export; the line-numbered viewer switches between whole-file actions and copy/share/expand-range actions, with working wrap/horizontal-scroll modes, in-file search, and smooth pinch-to-resize text. The Workshop page is unchanged by this UI update.
 You can **Package latest** while the log list is still scanning. The launcher checks global and profile logs first and uses the newest live files found so far. Long-press a log to select it, then tap **Select all** to include new results that match the current filter. Changing the selection manually stops this automatic selection. Share and export use the selection at the time you tap the action.
+After an unexpected exit, reopen the launcher and use **Logs → Package latest** before starting another game. On Android 11+ this also includes the most recent exit report from the last 24 hours if available. **Crash reports** keeps up to five reports from the past week. They include the exit reason, device and launch settings, memory statistics and available stack frames ([native traces on Android 12+](https://developer.android.com/ndk/guides/debug#debug-tombstones)). Android can discard traces. Reports stay local until you choose to share them or use the log assistant. Turning logging off disables collection.
+If startup stops before the game loop begins, **Package latest** and the latest crash banner also include the matching section of `android-launch.log` when available. It shows when engine setup, game pack mounting and project settings loading began and how long completed steps took. A start without a finish marks the last known step, not necessarily the cause. Manual selection shares only the files you choose.
+
+If Android recorded an **App not responding (ANR)** exit, the next launch offers the latest report once, before automatic game startup. Tap **Export logs** to save a ZIP or the share icon to send it. The ZIP contains just that report and its matching startup log section if available. **Back to launcher** skips automatic game startup this time. Android may not retain thread stacks; the remaining report is still exportable.
 2. **Android Compatibility Pack (`port-mod/` submodule):** Acts as a low-level hook (based on Harmony), loaded at the very beginning of the game boot process. It intercepts and fixes various PC-to-Android incompatibilities (e.g., input adaptation, path redirection, PC-specific shader replacement, Mod loader bridging).
 3. **Base Game (Provided by User):** Supplied by the user either by importing the PC version's `SlayTheSpire2.zip` or another supported archive (including RAR/RAR5, 7z, tar/tgz/tbz/txz, gzip, bzip2, xz, zstd, lz4, cab, cpio, ar, and lha), or by legally downloading it via the SteamPipe API after logging into their Steam account within the app.
 
@@ -113,7 +125,11 @@ Open **Log Assistant** from the log list toolbar or **LLM analysis** in a file�
 
 The Steam game-download page's **Custom** card supports either a branch name or an exact **ManifestID**. Manifest mode can read the current manifests of visible Steam branches or accept a manually entered ManifestID for the Windows depot (`2868841`); the list is not a historical catalog. Downloads still require an account that owns the game and Steam authorization. Unavailable snapshots do not fall back to another version, and downloading an older build does not guarantee Android compatibility. Use an isolated launch profile for old saves/MODs. See the [Steam download flow](doc/plan/steam/steam-login-download-cloud-plan.md#92-ui-入口).
 
+If Steam cannot read the saved sign-in, unlock the device and retry. **Go to Account** opens the recovery options without clearing anything. If this persists after a reinstall or backup restore, confirm **Reset local Steam login data** and sign in again. Saves, installed game files and MODs are kept.
+
 In **Settings → Saves**, open **Compare saves and review pending syncs**. Choose Steam Cloud and/or WebDAV for a read-only comparison with local slots, including active runs, progress and recorded versions. Retry failed operations separately. Only an unchanged, full-auto clean-exit upload interrupted before writing is eligible for one automatic retry when the launcher is online. Steam uses its own authorized file servers, not Workshop compatibility relays. **Snapshot timeline** lets you preview and check a restore, favorite manual saves and lock important snapshots outside the rolling limit.
+
+When saves conflict, compare progress and timestamps first. Open **Conflict details** for file names and the full slot comparison. Confirming which copy to keep applies to all supported slots in the current profile. If Steam reports a duplicate upload, the launcher checks the cloud copy and leaves the upload pending if it cannot confirm a match.
 
 If you finish a previously synced run on this device, a regular Steam Cloud or WebDAV pull skips its unchanged save and backup when the same slot’s local history confirms the result. This keeps the cloud copies intact. New or changed cloud saves still follow the normal sync rules, and explicitly choosing the cloud copy in a conflict still restores it.
 
@@ -137,11 +153,15 @@ In automatic mode, a full pack with the gamepad fix lets you play cards and choo
 
 Launcher `v0.1.16-fix` and full compatibility pack `v0.8.4` fix LT and RT (L2/R2) in both automatic and PC modes, including on controllers that report buttons instead of analog triggers. The game uses your current bindings; by default, release LT to view the draw pile or RT to view the discard pile.
 
+If the game prompts for A when you need to press B, connect the controller and turn on **Settings → Controls → Peripherals → Swap gamepad A/B and X/Y** for that device. Launch the game again. This swap is off by default, works in both automatic and PC modes, and does not change system controls or game bindings.
+
 Under **Peripherals** at the bottom of **Settings → Controls**, turn on **Peripheral controls (PC mode)** to keep the original keyboard, mouse and gamepad behavior from the next game launch, even after a touch. Touch previews, extra confirmations, mobile hand and tooltip changes, the floating reaction button and finger scrolling are suspended. The launcher also pauses the built-in keyboard, floating mouse/keyboard and automatic keyboard requests. You can still open the system keyboard manually. Turn the switch off and relaunch to restore your saved touch preferences and automatic switching. The in-game changes require the full compatibility pack v0.8.2 or later, not the offline fallback.
 
 The full compatibility pack also supplies the game's locale-font fallback to Godot popup windows, including `OptionButton` dropdown items and separators. Some Samsung firmware does not reliably select CJK fonts for these separate popup windows; the fix preserves their existing fonts and does not bundle duplicate game fonts.
 
 **Settings → System → Use low-level optimizations** is on by default, including upgrades. Tap the arrow to configure OpenGL ES shader precompilation, combat effect caching, background combat code compilation and learning from cache misses. Restart the game after changes. The first shader pass scans the game's non-debug scene, material and shader directories, not MOD directories; later launches reuse matching disk caches. **Cache common combat effects** keeps a small set of frequently used scenes in memory. Encounter-specific effects and monster visuals can leave the cache when the room changes.
+
+With the updated full pack on Vulkan, **Cache common combat effects** prepares hit and block particles during startup instead of waiting for the first attack. The first launch can take longer. This setting is independent of power saving.
 
 With an updated pack, CoreCLR and the paired Mono runtime warm up the first turn, your deck and newly drawn cards. Each runtime learns its own missed methods for future launches. Startup and fully covered solo combat transitions may last a little longer so background compilation can finish before play. No card plays are simulated. See [warmup and limits](doc/runtime/compat-pack-loading-flow.md#performance-preloading).
 
@@ -205,6 +225,8 @@ The creation of this project relies heavily on the explorations of the open-sour
   Provides Java 8+ library API compatibility (including `java.time`) for Android 7.x devices.
 - **[libarchive-android / libarchive](https://github.com/zhanghai/libarchive-android)**
   Reads non-ZIP archives for local game and MOD imports. Encrypted non-ZIP entries, links and special files are rejected.
+- **[ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core)**
+  Renders the Steam sign-in QR code on your device. The Steam authentication flow references [SteamTracking](https://github.com/SteamTracking/Protobufs), [SteamKit](https://github.com/SteamRE/SteamKit) and [steam-session](https://github.com/DoctorMcKay/node-steam-session).
 - **[Zip4j](https://github.com/srikanth-lingala/zip4j)**
   Detects encrypted ZIP entries and reads ZipCrypto and AES data for local imports. It does not change background downloads or signed updates.
 - **[Godot Engine / Godot.NET.Sdk](https://github.com/godotengine/godot)**
@@ -231,7 +253,9 @@ For the safety of your device and accounts, please pay strict attention to the f
    The current default release build configuration **keeps `debuggable=true`** (to facilitate log capture in case of crashes). This means any computer or malicious software connected to your phone with `ADB` permissions can extract data from this app (including encrypted Steam credentials). **NEVER grant ADB debugging permissions to untrusted computers or third-party app stores.**
 2. **Steam Account Security:**
    - This app will **NEVER** upload your Steam account password to any third-party server. The password and the Steam Guard code entered for the current login remain in memory only; they are not written to disk, an Android service intent, or logs.
-   - After Steam accepts the initial credential request, the launcher temporarily stores only an encrypted, short-lived authentication transaction handle so an interrupted login can resume. The handle expires automatically and contains Steam routing/status data, not the password or one-time Guard code.
+   - Choose **Sign in with password** (account name, not your nickname) or scan the on-screen QR code using Steam Guard on **another device**. Never share that code or approve an unfamiliar device or location. If the notification does not arrive, choose another verification method when Steam offers one. Switching methods keeps the original countdown.
+   - A pending request, including the current QR challenge when applicable, is encrypted locally for up to four minutes. If the original response is lost, the launcher does not automatically resubmit your password or one-time code.
+   - A saved login does not guarantee connectivity. **Verify token** in Steam Center or Workshop checks with Steam. A network failure does not sign you out. To report a problem, use **Copy sign-in diagnostics** instead of sending account details or screenshots of your QR code.
    - The `Refresh Token` is encrypted and stored locally via Android's `EncryptedSharedPreferences`.
    - For Steam mobile confirmation, polling starts immediately. You can switch to the Steam app, approve the request, and return normally; keeping this launcher in a floating window or split screen is not required. A foreground authentication service keeps the transaction alive and reconnects to Steam CM when possible, while cancel or expiry removes the pending transaction.
    - **Strongly Recommended:** Only log into Steam using an APK compiled by yourself from trusted source code or obtained from a highly trusted channel.
@@ -281,7 +305,7 @@ Stage both bundled compatibility artifacts into APK assets:
 ```bash
 tools/android/stage-bundled-compat-artifacts.sh
 ```
-Launcher `v0.1.16-fix` verifies and embeds the original schema-2 ZIP from the [official v0.8.4 release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.4) (revision 804, 12 targets, CoreCLR and Mono), plus the separately built `offline-bootstrap/` fallback pack. The bundled pack is available offline on first install and recognized by its exact ZIP hash in the online list. If you use `v0.1.16`, updating the pack online fixes RitsuLib stutter. Install the new APK for the full LT/RT fix.
+Release builds verify and embed the original schema-2 ZIP from the [official v0.8.5 release](https://github.com/ModinMobileSTS/sts2-android-compat/releases/tag/v0.8.5) (revision 805, 12 targets, CoreCLR and Mono), plus the separately built `offline-bootstrap/` fallback pack. The bundled pack is available offline on first install and recognized by its exact ZIP hash in the online list. The published `v0.1.16-fix` APK bundles `v0.8.4` and `v0.1.16` bundles `v0.8.2`. Both can install `v0.8.5` online. The full LT/RT fix still requires the `v0.1.16-fix` APK or later.
 
 See the [release SOP](doc/build/building-and-packaging.md#6-构建内置兼容包) for choosing between an OTA-only compatibility release, a new APK with a pinned official release, and a local development build. Signing and build-time verification use [Python `cryptography`](https://github.com/pyca/cryptography); only publishing requires the Ed25519 private key. The APK bundler trusts the same public key as the launcher.
 
@@ -369,6 +393,10 @@ on a 2400×1080 attachment). Android Surface size and the high-refresh request a
 left untouched; aspect-ratio, UI-scale, global-scale, and font-scale settings
 continue to apply independently.
 
+In landscape, the updated full compatibility pack fills gaps around original
+Ancient event backgrounds when **Game Scale** is below 100%. Dialogue and
+buttons stay at the chosen scale.
+
 Extra Settings → Graphics → Graphics parameters → Rotation mode also offers
 **Portrait (requires portrait UI MOD)**. It is opt-in; the default remains
 **Follow system**, limited to landscape. Install and enable a compatible portrait
@@ -387,7 +415,7 @@ tools/debug/sts2-adb-debug.sh build-install
 tools/debug/sts2-adb-debug.sh status --pull
 tools/debug/sts2-adb-debug.sh launch --mode perf --preload aggressive --logcat-duration 45 --perfetto 45 --pull
 ```
-See [`doc/build/adb-automation-debugging.md`](doc/build/adb-automation-debugging.md) for targeted MOD/compat/preload scenarios.
+With the updated APK, `configure`, `prepare`, `launch` and `run` select `--profile PROFILE_ID` before changing settings or MODs. Pass JSON as one argument, e.g. `--settings-json '{"fps_limit":60}'`. For an older APK, select the profile in a separate `run --profile PROFILE_ID` request and verify it before sending overrides. See [`doc/build/adb-automation-debugging.md`](doc/build/adb-automation-debugging.md) for targeted MOD/compat/preload scenarios.
 
 For [unattended gameplay profiling](doc/build/adb-automation-debugging.md#autoplay), use a dedicated, already initialized **isolated save + isolated MOD** profile on an authorized physical phone without a secure lock. `python3 tools/debug/autoplay.py -s SERIAL --profile PROFILE_ID --goal first-fight` verifies one fight and retrieves the frame records and logs. Omit `--goal first-fight` for a full run. It installs the existing importer only when its hash changes, and builds the ordinary test MOD separately. `python3 tools/debug/autoplay.py pull -s SERIAL` only reads existing records and logs.
 

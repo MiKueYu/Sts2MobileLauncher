@@ -34,6 +34,7 @@
 - **快速重开（`QuickRestartPatches`）**：等待当前 run save，淡出后调原版恢复入口（`SetUpSavedSinglePlayer()` / v0.107.0+ `SetUpSavedSingleplayer()`，返回 `Task` 时 await）完整初始化 `NetService`/`MapSelectionSynchronizer` 等再 `NGame.LoadRun()`；淡出后失败尝试 `FadeIn()` 防黑屏。
 - **商店布局与确认（`MerchantLayoutPatches` / `MerchantSelectionConfirmationPatches`）**：打开动画按商品面板 `AnchorTop` 与商店当前 Control 高度插值锚点偏移，**禁止**用根窗口 `ContentScaleSize.Y` 或恢复固定绝对 Y；v0.113+ 沿用可取消 tween 等待，确认按钮仅在商店打开可操作且在树中时提交，同商店 `OnSelected()` Task 完成前阻断再提交（关重开或输入模式切换不解除）。回归：`MobileHotPath.Tests -- --merchant-only`（`MerchantV113=true` 与旧版形状）。
 - **低游戏缩放修正（`BackdropLayoutPatches` / `CardViewLayoutPatches`）**：横屏 `global_scale < 1` 时主菜单/选角/先古按原版窗口回调后的逻辑可见区域等比覆盖，只变换背景层（切角色沿用同动画父层，不改根窗口/对话选项/全局触控）；牌组/选牌/图鉴返回按钮沿用父容器底边，单卡详情缓存及动画以当前中心定位，不移动已锚定的“查看升级”。回归：`FramePreparation.Tests`。
+  - 先古背景在 `NAncientEventLayout.InitializeVisuals` 挂载后和首次绘制前补查，不能仅依赖 `NAncientBgContainer.OnWindowChange` 首次命中。已覆盖不得二次放大，不接管未知场景，不逐帧纠偏。`FramePreparation.Tests -- --scale-only` 用真实 GLES 覆盖 16:10 Auto、80% 首进、重复挂载和恢复正常缩放。
 
 ## 3. 预加载、热身、VFX 池与资源生命周期
 
@@ -47,6 +48,7 @@
   - 单人 `characters=`、`Act=` 和本房快照只投喂当前角色/卡池、幕中怪物与本局/本房模型；先读活动实例，不冷生成 MOD 遭遇或卡池。MOD 白名单只来自 `GetLoadedMods()` 的 `assembly` / `assemblies`，不收动态或可回收程序集，不全扫 DLL。仅展开模型自己声明的实例构造器、方法与对应状态机 `MoveNext`，不为 MOD 闭合本体泛型族。MOD 上限为总预算的 1/5 且最多 1000 次，每个选择批次最多一半。
   - 普通 MOD 下 `TextLayoutPatches` 独立安装，卡牌 `ReadyPaths` / `Colors` / `Portrait` 按方法退避；`CanPlay` 查询复用继续关闭。原生 Spine 的生物 `_Ready` 与 `SetAnimationTrigger` 唤醒成对退避，其他 `_Ready` 独立检查；不动脚本化 Spine。手牌批处理、球复用、VFX 池不扩大准入。回归同时跑有 MOD、无 MOD 和已有 Harmony owner。
   - `CombatJitPlan` 1–2 个低优先级线程；启动最多 5000，选角/换幕每批 500、当前房间每批 200，进程累计最多 7000 个唯一尝试。房间资产优先，类型快照不能抢占加载时间片。实际能力/球依赖只解析当前模型自己的 IL；不要把泛型宿主当作该模型的引用。`preload-jit.json` 最多 2560 个真实游戏主线程 miss，沿用学习上下文签名；检查同配置重启、换包、补丁过滤、重复房间、并发提交和预算耗尽。`FirstRunJitProfile.Tests` 双版及配套宿主 `--mono` 均需通过。
+  - 只统计成功启动的工作线程。资源不足时第二个线程失败保留第一个，此后单线程；没有可用线程则取消、清队列，不再接单或占用遮罩时间，也不能阻断 `StartupMemory.TrimAsync()`。`FirstRunJitProfile.Tests` 必须覆盖两槽创建和启动失败、重提、取消、其他异常传播；不能用后台准备失败推断整场战斗 OOM 的原因。
   - `LibraryGridPatches` 的 `NCardGrid.InitGrid` 在 111–114 无 `_lastFocusedHolder = null`，115 有；两种均须按真实 IL 验证，续行不得执行首轮清空。`HandBatchPatches` 在 1110/1130 的安装与转场调用条件须一致。缺费气泡只缓存场景，含延时释放和 `OwnerFreeingTween` 的活节点不加入池。
   - `IdleFramePacingPatches` / `IdleFramePacingPolicy` 在主菜单/可操作地图静置 5 秒后临时降至 24 FPS，输入恢复用户上限。`RunScenePatches` 只在已核对的 v0.115.0 单人路径增加绘制机会（不在 AddChild/Ready 中间让帧或跨线程操作场景）；地图路径流式查重保持原顺序和 RNG。`CombatListenerSnapshots` 仅在已核对 v0.115.0、首次主菜单 MOD 初始化后启用，线程槽最多留一份容量 ≤512 空列表，遇既有补丁/布局不符/Harmony 重建 `MoveNext` 时退回原版。
   - 选牌仅在已核对 111+ 单人原版界面准入。`DeckGridPatches` 共享 `LibraryGridPatches` 的原版行循环，限原版首次 Ready 的绑定窗口；重排、关闭、滑动和方向焦点不能看到半个 Holder。已经显示的牌可点选，方向导航启用时保持同步。外部枚举当前窗口或查询未就绪的牌时须同步补齐，性能探针不能触发这条路径。升级副本只可推迟到原版首次请求，不改 `CardModel` 或公开 `Create` / `RefreshOptions` 契约。`RewardDisplayWarmup` 不可调用奖励生成、重抽、绑定真实模型或提前标记已见，优先退避其他 owner、外部树观察者和替换场景。双版 `CardHotPath.Tests`、`RoomWarmup.Tests`、`FirstRunJitProfile.Tests`、`PerformanceRecordingSettingsTest`；真机对比首开/重开、重抽、取消再选、二次确认与可交互时刻。
@@ -64,6 +66,7 @@
   - 通用路径准入与学习准入分离：安全 Unicode `res://` 允许 `mods/` 和独立包根，拒绝控制字符、反斜杠、穿越、`user/`、`scenes/debug/`；两种模式学习读写均只放行 `WarmAssetPolicy.CanPin` 的通用本体路径。GLES 冷扫只限 `scenes`、`materials`、`shaders`。选角、幕、房间原版集合完成后最多 35 ms，战斗缓存优先段也受转场前 35 ms 限制，补加载只用剩余预算。按实际缓存实例去重，不持有资源，不得把被截断的延迟材质标为完成。
   - `RoomVisualWarmup` 只看房间计划中已缓存的场景及已挂载角色，不执行 MOD 脚本；`AnimatedSprite2D` 从活体或 `SceneState` 读取当前动画第 0 帧，不改播放位置、不给替身附脚本、不做跨房间 pin。回归：`RoomWarmup.Tests`（同版原版引用与 target 编译常量，默认及 `--no-vfx`）、`ResourceSafety.Tests`、`AndroidSettingsMerge.Tests`、两种形状 `FramePreparation.Tests`、`SpineWarmup.Tests`。
 - **同步启动预热与帧预算**：
+  - Vulkan 的常用命中粒子在主菜单启动遮罩内分帧准备，不依赖战前 Spine 采样剩余时间、GLES 开关或功耗档。仅在战斗特效缓存开启时遍历已缓存的标准命中场景，子场景默认值与父级覆盖都要处理；不实例化场景、不发射粒子、不改动共享材质。回归 `FramePreparation.Tests` 与 Android 首次打击帧、奖励和跨房，核对 `vulkan.particles` 与 `engine.instantiate`。
   - 通用/主菜单与学习/实战补全资源在 Godot 主线程用 `ResourceLoader.Load`，通用/主菜单按约 2 ms 时间片让帧；VFX 同步加载/实例化/释放并逐项让帧；**禁止**加 `Task.Run` 场景操作。
   - `RuntimeAssetLoadingPatches` 的时间、总数和各阶段配额由所有 `AssetLoadingSession` 共享（约 2ms 协作时间预算，各阶段最多 8 项），VFX 在途轮询与逐项出队分别计费；不伪造空队列、不改错误处理/在途上限/VFX 串行语义。已核对版本成功加载 run/act/room（含同步缓存命中）留出绘制机会，失败和取消直接传递。
 - **开关协议（`LifecycleAndPerformancePatches`）**：
@@ -104,6 +107,7 @@
 - `PowerWorldLayers` 只重挂暗港普通房间远景 00 的画布 RID，01 只取底图，灯光和角色仍实时绘制。以 `PowerSavingScenery.EffectiveSize` 计算 75% 目标，稳定时 24 Hz；换图、显隐、移除或脚本变化还原。`PowerCardFaces` 仅缓存静止格子中连续的普通插画和卡框，最多 24 张、8 MiB、每帧两张；滚动、费用/文字覆盖、缩放、着色与回池不可留下旧内容。
 - `PowerUnderlay` 仅在无 MOD 单人战斗已经暂停且背板稳定时复用战场，不冻结处理、输入、前景或整个根视口。只在实际捕获期间持有房间 `_sts2_combat_snapshot`，`CombatSpineVisibility` 不把暂时退出画布当成离屏。关闭、过渡、失焦、尺寸或归属变化必须恢复。三类文件同步 legacy 清单；`FramePreparation.Tests -- --power-only` 覆盖两种布局、真实场景和像素、模拟输入及重入，另跑 `CombatHotPath.Tests -- --visibility-only`。
 - `PowerSavingSpine` 覆盖原版与普通 MOD，精简的是随角色挂载的装饰效果，不动骨骼时间轴、槽顺序或攻击信号，不可批量清空 `SpineSlotNode` 材质。开关与预热、遮挡暂停独立；`FramePreparation.Tests` 需覆盖 MOD 效果与重复挂载，`SpineWarmup.Tests` 需检查多插槽前后遮盖、完全透明后重新显现、120 Hz 姿态、一次命中/完成及材质切换。原生合批另看 [构建护栏](build-runtime-and-verification.md)。
+- `SteppedFireMix_dark` 的逐像素扭曲决定火焰轮廓，不能被 Spine 装饰简化、普通功耗材质或预热替身替换。保留原版或完整 `stepped_fire_dark_compat`；`FramePreparation.Tests` 带 `STS2_FRAME_POWER_PCK` 对照战斗与商店两相位像素。不要因此停掉粒子、骨骼或其他火焰变体。
 
 ## 4. Shader 兼容与 Maleoon 降级（`ShaderCompatibilityPatches`）
 

@@ -95,6 +95,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Android/AndroidSettingsBridge.cs" \
     "STS2AndroidPortCompat/Patches/BaseLibCompatPatches.cs" \
     "STS2AndroidPortCompat/Patches/EarlyLocalizationFallbackPatches.cs" \
+    "STS2AndroidPortCompat/Patches/InvariantPluralPatches.cs" \
     "STS2AndroidPortCompat/Patches/DeferredModPatchQueue.cs" \
     "STS2AndroidPortCompat/Patches/ModelDbInitPatch.cs" \
     "STS2AndroidPortCompat/Patches/ModLoaderPatches.cs" \
@@ -157,6 +158,7 @@ apply_build_info_patch() {
     "STS2AndroidPortCompat/Patches/TransitionWarmup.cs" \
     "STS2AndroidPortCompat/Patches/RoomAssetPlan.cs" \
     "STS2AndroidPortCompat/Patches/RoomVisualWarmup.cs" \
+    "STS2AndroidPortCompat/Patches/VulkanParticleWarmup.cs" \
     "STS2AndroidPortCompat/Patches/WarmupSlice.cs" \
     "STS2AndroidPortCompat/Patches/FrameTrace.cs" \
     "STS2AndroidPortCompat/Patches/GameFrameTracing.cs" \

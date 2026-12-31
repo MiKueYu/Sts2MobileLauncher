@@ -19,6 +19,8 @@
 
 - **外设操作（PC 模式）**：`android_input_mode` 仅 `peripheral` 启用，其余按 `auto`。`GodotApp` 与 full compat 各自启动时取快照，不随恢复/热设置改变。仅暂停内置键盘、自动弹出与悬浮键鼠，保留手动系统键盘入口；操作预设、触控选项和表情置灰但不改值。回归：`PeripheralInputSettingsTest`。
 
+- **交换手柄 A/B 和 X/Y**：与 PC 模式和预设独立。仅对已连接手柄提供开关，按 Android 设备描述符记在本机 `sts2_extra_settings.android_swapped_gamepad_descriptors`，默认空，不写入存档。操作页挂载期间监听插拔，离开时注销。`GodotApp` 创建引擎前传入启动快照。回归：`PeripheralInputSettingsTest`、`GodotInputSourceHostTest`。
+
 ### 2.1 内置全键盘（`android_builtin_full_keyboard`）
 
 - 默认关闭，位于“设置 → 操作”，写入当前 profile 的 `settings.save` 且必须保留在 `AndroidSettingsMerge` 白名单。
@@ -62,6 +64,9 @@
   - 独立 `Theme.Sts2Tools`（选择态标题固定白色）；文件页关闭选择态须取消底栏动画并立即移除。
   - 日志列表多选仅分享/导出，“一键打包最新”经 `RuntimeLogFiles` 选每类最新 live `godot.log`/`sts2.log`（不含归档）；详情页未选时复制全部/分享/导出/所在位置，按行号选择后改为复制/分享片段/上下各扩 20 行，菜单提供搜索和 LLM 分析。
   - `LogViewportCanvas` 在 `HorizontalScrollView` 无限宽探测下守住换行宽度，关换行允横向滚动；双指按每帧合并 typography payload 连续调 10–30sp 并保持阅读锚点/选择/搜索状态。
+  - **异常退出报告**：Android 11+ 仅在主进程后台回收本应用 `ApplicationExitInfo`，不抢占 native 信号处理，不从当前设置推断上次会话。Android 12+ 原生 trace 是 protobuf；缺失、损坏也要保留退出元数据。只保存筛选后的文本，不导出原始 tombstone、命令行、内存或凭据。日志关闭时停止收集。最多保留 7 天 5 份；一键打包额外带上上次游戏启动后、24 小时内的最新内部报告，手选不追加。回归：`ExitReportsTest`、`ExitTraceTest`、`ExitLaunchContextTest`、`LogViewerActivityTest`。
+  - ANR 每线程原生帧和 Java 帧分开限额，防止 ART 解释器栈挤掉 Java 调用点。后台准备时绑定 `android-launch.log` 路径、起始偏移和会话，主循环开始后记 `game_running`。一键打包和最近报告横幅仅在匹配 `game_launch` 内部报告时附该次启动段（最多 64 KiB）；路径、标记或时间不符宁缺勿错，禁止用当前配置或最新 mtime 补选。手选、普通运行期退出、关闭日志不自动带入。回归另含 `CompatLaunchReadinessTest`。
+  - `AnrReportActivity` 仅处理主进程近期最新、可读且未提示的 ANR 退出，不把其他退出中附带的旧 ANR 栈当退出原因。启动器和 `GodotLaunchRetryActivity` 在准备新会话前从 readiness 后台等采集完成，前台交接才记已提示，返回不重放桌面直启。导出和分享经 `LogArchive` 固定到这份内部报告，不扫日志树；详情另开，首页不放原始日志。回归 `AnrReportActivityTest`、`ExitReportsTest`、`LogViewerActivityTest`、`ModInstallReadinessTest`。
   - **后台日志扫描**：先探测两处存储的全局和配置 live 日志，再无排序迭代遍历（不得缩小发现范围或跟随链接），首批立即发布，后续最多每 150ms 合并刷新 UI；未发现任何日志时居中显示加载动画，发现任意日志后切为顶栏下 4dp 横向不确定进度条（筛选暂时隐藏全部条目也不能退回居中加载态），完成/失败隐藏全部指示器。销毁取消扫描与未投递批次。
   - **扫描中操作**：按批次在后台更新最新 live 候选，不等待全树完成，不在主线程重查文件。手选跟随带存储根的路径，列表重排/扫描结束不得退出多选；显式全选跟随当前筛选的新增结果，手动勾选停止追加，分享/导出固定点击时的清单。回归：`LogViewerActivityTest`、`LogFileScannerTest`、`RuntimeLogFilesTest`、`FileBrowserSelectionTest`、`LogViewportCanvasTest`。
   - **性能分析器**：默认打开性能记录走 `FileBrowserActivity.openEntry` → 私有只读 `PerformanceAnalyzerActivity`，外部打开、普通 JSONL 和分享路径互不替代。后台按段统计，不把全部帧 JSON 留在内存；下钻仅重读所选批次。无有效间隔时墙钟耗时仅用于峰值/慢帧判定；`visible` 按批内状态区间筛选，不靠遮罩猜测。回归：`PerformanceReportTest`、`PerformanceTimelineTest`、`PerformanceAnalyzerActivityTest`、`FileBrowserSelectionTest`。
@@ -114,5 +119,6 @@
   2. 兼容包开关关闭时弹窗风险确认，确认后准备流程删除 staged `STS2Mobile.dll` 与 `<files>/port_compat.pck` 按无兼容层启动；选开启则写回 `android_compat_pack_enabled=true` 并取消本次启动。
   3. 兼容包开关开启时只读当前 profile 的 `compat_pack_id`/`compat_target_id`，缺失或工件不完整先等 bundled 安装再弹推荐 Sheet；版本不匹配弹窗提示。
   4. 后台执行 `GameLaunchPreparationManager.prepareForLaunch()`（事务恢复、工坊清理、别名、程序集准备）。
+     仅日志开启时由准备线程按固定文件名记录一次发布快照，`GodotApp` 仅补阶段，不重启 logcat、不扫描 DLL 目录。准备凭据校验日志等级及兼容策略；入口共用一次最新 `GameHostSettings`，恢复时重新读取，不跨配置缓存。回归 `LaunchDiagnosticsTest`、`CompatLaunchReadinessTest`、`Sts2LogcatCollectorTest`。
      首页和向导共用 `LaunchProgress`。按准备阶段、所选运行时已发布字节和已处理游戏文件更新，不为进度额外读盘；只有前台就绪才填至 100%，波纹结束后才交接启动凭据。保留 MOD 忙碌取消，失败、取消或转场中退到后台不能触发启动。回归：`GamePageTest`、`CompatPackBundledDowngradeProtectionTest`、`ModInstallReadinessTest`、`CompatLaunchReadinessTest`。
   5. 以绑定配置和实际 MOD 根的一次性进程内凭据启动 `GodotApp`。直启、进程重建或凭据失效走私有 `GodotLaunchRetryActivity` 后台准备；**禁止**在 Activity 主线程跑全树维护。仅 `ModInstallStore.BusyException` 触发可取消自动重试；准备后若发现未恢复事务，引擎入口返回后台处理，不在主线程回放日志。`GodotApp` 同步创建引擎时必须持有当前 MOD 根的干净锁；UI 清单快照仅展示，不可代替最终检查/覆盖/卸载前的真实文件核对。
