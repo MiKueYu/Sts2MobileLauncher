@@ -37,23 +37,28 @@ import top.apricityx.workshop.steam.protocol.STEAM_PUBLISHED_FILE_QUERY_TYPE_RAN
 import top.apricityx.workshop.steam.protocol.SteamAccountSession
 import top.apricityx.workshop.steam.protocol.SteamDirectoryClient
 import top.apricityx.workshop.steam.protocol.SteamPublishedFileClient
+import top.apricityx.workshop.steam.protocol.SteamPublishedFileDetails
 import top.apricityx.workshop.steam.protocol.SteamPublishedFileItem
 import top.apricityx.workshop.steam.protocol.SteamPublishedFileQuery
 import top.apricityx.workshop.steam.protocol.SteamPublishedFileQueryResult
 import top.apricityx.workshop.steam.protocol.SteamProtocolException
 import top.apricityx.workshop.steam.protocol.WorkshopChildren
+import top.apricityx.workshop.workshop.PublishedFileWebApiUnavailable
+import top.apricityx.workshop.workshop.readPublishedFileResponse
 
 class SteamWorkshopCatalog internal constructor(
     private val context: Context,
     private val lookupChildren: suspend (List<ULong>) -> Map<String, WorkshopChildren>,
+    private val lookupUpdates: (suspend (List<ULong>, Int) -> Map<ULong, SteamPublishedFileDetails>)? = null,
     private val clients: (WorkshopHttpRouteMode, Boolean) -> Call.Factory,
 ) {
-    constructor(context: Context) : this(context, publicChildLookup(context.applicationContext), { mode, detail ->
+    constructor(context: Context) : this(context, publicChildLookup(context.applicationContext), clients = { mode, detail ->
         SteamWorkshopDirectAccess.buildClient(context, mode) {
             connectTimeout(3, TimeUnit.SECONDS)
             readTimeout(if (detail) 8 else 18, TimeUnit.SECONDS)
             writeTimeout(if (detail) 8 else 12, TimeUnit.SECONDS)
-            callTimeout(if (detail) 8 else 25, TimeUnit.SECONDS)
+            // Detail requests retain their original 8 seconds even when a backup is available.
+            callTimeout(if (detail) 12 else 25, TimeUnit.SECONDS)
             protocols(listOf(Protocol.HTTP_1_1))
             connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             retryOnConnectionFailure(true)
@@ -128,6 +133,7 @@ class SteamWorkshopCatalog internal constructor(
         val tags: List<String> = emptyList(),
         val modVersion: String = "",
         val childReport: ChildReport? = null,
+        val contentManifestId: String = "",
     )
 
     data class Detail(
@@ -481,19 +487,39 @@ class SteamWorkshopCatalog internal constructor(
 
     fun loadDetails(ids: Collection<String>): Map<String, Item> = loadDetails(ids, language())
 
-    private fun loadDetails(ids: Collection<String>, language: Language, optional: Boolean = false): Map<String, Item> {
+    /** Browsing and prerequisites never opt into this account-bound path. */
+    fun loadUpdateDetails(ids: Collection<String>, steamIds: Collection<String>): Map<String, Item> =
+        loadDetails(ids, language(), steamIds = steamIds.toSet())
+
+    private suspend fun authenticatedUpdates(ids: List<ULong>, language: Int): Map<ULong, SteamPublishedFileDetails>? {
+        val app = context.applicationContext
+        val login = SteamAuthStore.readSnapshot(app)
+        if (login.needsLogin() || !login.canVerify()) return null
+        val auth = SteamAuthStore.readAuthMaterial(app) ?: return null
+        val steamId = auth.steamId64.toLongOrNull()?.takeIf { it > 0L } ?: return null
+        val identity = SteamClientIdentity(app)
+        val account = SteamAccountSession(auth.accountName, steamId, auth.refreshToken, machineName = identity.machineName)
+        val api = SteamPublishedFileClient(SteamDirectoryClient(directoryClient)) {
+            identity.createSession(directoryClient, WORKSHOP_CM_CONNECT_MS)
+        }
+        return api.workshopDetails(login, account, ids, language)
+    }
+
+    private fun loadDetails(
+        ids: Collection<String>,
+        language: Language,
+        optional: Boolean = false,
+        steamIds: Set<String> = emptySet(),
+    ): Map<String, Item> {
         if (ids.isEmpty()) return emptyMap()
         val details = linkedMapOf<String, Item>()
-        val iterator = ids.iterator()
-        var remaining = ids.size
-        while (remaining > 0) {
-            val count = minOf(remaining, MAX_DETAILS_PER_REQUEST)
+        for (batch in ids.chunked(MAX_DETAILS_PER_REQUEST)) {
             val body = FormBody.Builder()
-                .add("itemcount", count.toString())
+                .add("itemcount", batch.size.toString())
                 .add("language", language.steamName)
                 .add("appid", SteamWorkshopPreferences.DEFAULT_APP_ID.toString())
                 .apply {
-                    repeat(count) { index -> add("publishedfileids[$index]", iterator.next()) }
+                    batch.forEachIndexed { index, id -> add("publishedfileids[$index]", id) }
                 }
                 .build()
             val request = Request.Builder()
@@ -503,24 +529,46 @@ class SteamWorkshopCatalog internal constructor(
                 .build()
             val call = detailClient.newCall(request)
             if (optional) call.timeout().timeout(2, TimeUnit.SECONDS)
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Steam workshop detail request failed: HTTP ${response.code}")
+            val payload = try {
+                call.readPublishedFileResponse()
+            } catch (failure: PublishedFileWebApiUnavailable) {
+                val eligible = batch.mapNotNull { id ->
+                    if (id !in steamIds) null else id.toULongOrNull()?.takeIf { it > 0uL && it.toString() == id }
                 }
-                val root = JSONObject(response.body?.string().orEmpty())
-                val array = root.optJSONObject("response")?.optJSONArray("publishedfiledetails") ?: JSONArray()
-                for (index in 0 until array.length()) {
-                    val item = parseDetail(array.optJSONObject(index) ?: continue) ?: continue
-                    details[item.publishedFileId] = item
+                if (steamIds.isEmpty() || Thread.currentThread().isInterrupted) throw failure
+                // A failed station-only batch must not discard other batches in a mixed library.
+                if (eligible.isEmpty()) continue
+                val rows = runBlocking {
+                    withTimeoutOrNull(8_000L) {
+                        (lookupUpdates ?: ::authenticatedUpdates)(eligible, language.code)
+                    } ?: throw failure
                 }
+                for (id in eligible) {
+                    val row = rows[id] ?: continue
+                    if (row.item.publishedFileId != id || row.item.appId.toInt() != SteamWorkshopPreferences.DEFAULT_APP_ID) continue
+                    details[id.toString()] = row.item.toCatalogItem(
+                        contentManifestId = if (row.fileUrl.isBlank() && row.hcontentFile > 0uL) row.hcontentFile.toString() else "",
+                    )
+                }
+                continue
             }
-            remaining -= count
+            val response = try {
+                JSONObject(payload).optJSONObject("response") ?: continue
+            } catch (_: JSONException) {
+                throw IOException("Invalid Steam Workshop details")
+            }
+            if (response.has("result") && response.optInt("result") != 1) continue
+            val array = response.optJSONArray("publishedfiledetails") ?: continue
+            for (index in 0 until array.length()) {
+                val item = parseDetail(array.optJSONObject(index) ?: continue) ?: continue
+                if (item.publishedFileId in batch) details[item.publishedFileId] = item
+            }
         }
         return details
     }
 
     // A public page is still useful when the legacy WebAPI is unavailable. Explicit
-    // library update checks use loadDetails directly so transport failures propagate.
+    // library update checks handle transport failures separately from item denials.
     private fun availableDetails(ids: List<String>, language: Language, optional: Boolean = false): Map<String, Item> = try {
         loadDetails(ids, language, optional)
     } catch (_: IOException) {
@@ -777,7 +825,7 @@ class SteamWorkshopCatalog internal constructor(
             .build()
         val client = if (routeMode == WorkshopHttpRouteMode.DEFAULT) browseClient else clients(routeMode, false)
         val call = client.newCall(request)
-        if (itemPage) call.timeout().timeout(8, TimeUnit.SECONDS)
+        if (itemPage) call.timeout().timeout(12, TimeUnit.SECONDS)
         call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("Steam workshop page failed: HTTP ${response.code}")
             return response.body?.string().orEmpty()
@@ -972,7 +1020,7 @@ class SteamWorkshopCatalog internal constructor(
             items = items.map { item -> item.toCatalogItem() },
         )
 
-    private fun SteamPublishedFileItem.toCatalogItem(): Item =
+    private fun SteamPublishedFileItem.toCatalogItem(contentManifestId: String = ""): Item =
         Item(
             appId = appId.toInt(),
             publishedFileId = publishedFileId.toString(),
@@ -990,12 +1038,13 @@ class SteamWorkshopCatalog internal constructor(
             modVersion = keyValueTags.entries.firstOrNull { isVersionKey(it.key) }?.value?.trim()
                 .orEmpty().ifBlank { metadataVersion(metadata) },
             childReport = children?.let { ChildReport(it, timeUpdatedEpochSeconds, System.currentTimeMillis()) },
+            contentManifestId = contentManifestId,
         )
 
     private fun parseDetail(objectValue: JSONObject): Item? {
         val result = objectValue.optInt("result", 0)
         val publishedFileId = objectValue.optString("publishedfileid", "").toULongOrNull() ?: return null
-        if (result != 1) {
+        if (result != 1 || objectValue.optInt("visibility") == 2 || objectValue.optBoolean("banned") || objectValue.optInt("banned") != 0) {
             return null
         }
         return Item(
@@ -1019,7 +1068,19 @@ class SteamWorkshopCatalog internal constructor(
             timeCreatedEpochSeconds = firstPositiveLong(objectValue, "time_created", "rtime32_created", fallback = 0L),
             tags = tags(objectValue),
             modVersion = modVersion(objectValue),
+            contentManifestId = contentManifestId(objectValue),
         )
+    }
+
+    private fun contentManifestId(row: JSONObject): String {
+        if (!row.isNull("file_url") && row.optString("file_url").isNotBlank()) return ""
+        val expected = SteamWorkshopPreferences.DEFAULT_APP_ID.toString()
+        val consumer = row.optString("consumer_app_id", "")
+        val alias = row.optString("consumer_appid", "")
+        if (consumer != expected && alias != expected ||
+            row.has("consumer_app_id") && consumer != expected || row.has("consumer_appid") && alias != expected) return ""
+        val manifest = row.optString("hcontent_file", "")
+        return manifest.takeIf { value -> value.toULongOrNull()?.let { it > 0uL && it.toString() == value } == true }.orEmpty()
     }
 
     private fun tags(data: JSONObject): List<String> {
